@@ -133,6 +133,34 @@ bind_rows(lapply(esummary$result[IDsInteres], function(variante) {
   )
 })) %>% View()
 
+# El diccionario entre el número de estrellas y el review status de Germline classification and oncogenicity:
+# Info extraída de: https://ncbi.leemina.moe/clinvar/docs/review_status/
+
+dicc_RS_GS <- data.frame(
+  GoldStart = c(
+    "Cuatro", "Tres", "Dos", "Una", "Una", "Ninguna", "Ninguna", "Ninguna"
+  ),
+  GoldStartN = c(4, 3, 2, 1, 1, 0, 0, 0),
+  ReviewStatus = c(
+    "practice guideline", "reviewed by expert panel", 
+    "criteria provided, multiple submitters, no conflicts",
+    "criteria provided, conflicting classifications",
+    "criteria provided, single submitter", "no assertion criteria provided",
+    "no classification provided", "no classification for the individual variant"
+  )
+)
+
+bind_rows(lapply(esummary$result[IDsInteres], function(variante) {
+  data.frame(
+    ID = variante$uid,
+    Titulo = variante$title,
+    Clasificacion = paste(variante$germline_classification$description, collapse = ", "),
+    ReviewStatus = paste(variante$germline_classification$review_status, collapse = ", ")
+  )
+})) %>% 
+  merge(
+    dicc_RS_GS
+  ) %>% View()
 
 # Ahora el objetivo es pasar este fichero en crudo por VEP para hacer las 
 # anotaciones. Sólo el transcrito MANE
@@ -159,5 +187,26 @@ stop_for_status(r) # Esto es para ver si da fallos la API, la traducción en R
 # head(fromJSON(toJSON(content(r))))
 # head(data.frame(t(sapply(content(r),c))))
 
+vep <- data.frame(t(sapply(content(r),c)))
 
-# Si queremos 
+# Si queremos extraer de VEP la posición de la proteína y el cambio de 
+# aminoácido:
+vep$transcript_consequences$transcript_consequences %>% unlist() %>% names() %>% unique()
+
+data.frame(
+  protein_start = as.vector(unlist(vep$transcript_consequences$transcript_consequences))[
+    which(names(vep$transcript_consequences$transcript_consequences %>% unlist()) == "protein_start")
+  ],
+  amino_acids = as.vector(unlist(vep$transcript_consequences$transcript_consequences))[
+    which(names(vep$transcript_consequences$transcript_consequences %>% unlist()) == "amino_acids")
+  ],
+  consequence_terms1 = as.vector(unlist(vep$transcript_consequences$transcript_consequences))[
+    which(names(vep$transcript_consequences$transcript_consequences %>% unlist()) == "consequence_terms1")
+  ],
+  consequence_terms2 = as.vector(unlist(vep$transcript_consequences$transcript_consequences))[
+    which(names(vep$transcript_consequences$transcript_consequences %>% unlist()) == "consequence_terms2")
+  ]
+)
+
+#### Gene track ####
+# https://appsilon.github.io/shiny.gosling/articles/GRanges.html
