@@ -1,8 +1,23 @@
 #### Librerías ####
 library(shiny)
+library(httr)
+library(jsonlite)
+library(xml2)
+library(VariantAnnotation)
+library(shiny.gosling)
+library(dplyr)
 #### Librerías ####
 
+#### Definición de los visuales en JavaScript ####
+# Ejemplos varios de cosas que se pueden hacer en R
+# https://github.com/Appsilon/shiny.gosling/tree/main/inst/examples
 
+# Guía de ejemplos de gosling: https://gosling-lang.org/examples/
+
+
+#### Definición de los visuales en JavaScript ####
+
+#### UI ####
 ui <- fluidPage(
 
     # Application title
@@ -24,8 +39,9 @@ ui <- fluidPage(
         )
     )
 )
+#### UI ####
 
-
+#### Server ####
 server <- function(input, output) {
 
     output$distPlot <- renderPlot({
@@ -39,6 +55,7 @@ server <- function(input, output) {
              main = 'Histogram of waiting times')
     })
 }
+#### Server ####
 
 # Run the application 
 shinyApp(ui = ui, server = server)

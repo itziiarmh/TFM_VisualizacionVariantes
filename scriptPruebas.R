@@ -85,9 +85,9 @@ IDsInteres <- esearch$esearchresult$idlist %>% as.vector()
 # alguna:
 
 amplitudMinima <- 20
-IDsInteres <- NA
+IDsInteres <- NULL
 
-while (is.na(IDsInteres)) {
+while (is.null(IDsInteres)) {
   esearch <- POST(
     url = paste0(
       "http://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=clinvar&",
@@ -104,7 +104,7 @@ while (is.na(IDsInteres)) {
   
   IDsInteres <- esearch$esearchresult$idlist %>% as.vector()
   
-  if (is.na(IDsInteres)) amplitudMinima <- amplitudMinima + 10
+  if (is.null(IDsInteres)) amplitudMinima <- amplitudMinima + 10
   
 }
 
