@@ -6,6 +6,7 @@ library(xml2)
 library(VariantAnnotation)
 library(shiny.gosling)
 library(dplyr)
+library(bslib)
 #### Librerías ####
 
 #### Definición de los visuales en JavaScript ####
@@ -18,42 +19,101 @@ library(dplyr)
 #### Definición de los visuales en JavaScript ####
 
 #### UI ####
-ui <- fluidPage(
+ui <- page_sidebar(
+    
+    title = "Visualización de variantes genéticas",
 
-    # Application title
-    titlePanel("Old Faithful Geyser Data"),
-
-    # Sidebar with a slider input for number of bins 
-    sidebarLayout(
-        sidebarPanel(
-            sliderInput("bins",
-                        "Number of bins:",
-                        min = 1,
-                        max = 50,
-                        value = 30)
-        ),
-
-        # Show a plot of the generated distribution
-        mainPanel(
-           plotOutput("distPlot")
+    sidebar = sidebar( # Carga del fichero VCF en crudo y selección de las posibles variantes encontradas
+      fileInput(
+        inputId = "VCFCrudo",
+        label = "Selecciona el fichero VCF con las variantes encontradas",
+        accept = ".vcf",
+        width = "100%",
+        buttonLabel = "Buscar...",
+        placeholder = "Ningún archivo seleccionado"
+      ),
+      selectInput(
+        inputId = "varianteVCFSelect",
+        label = "Elige entre las variantes halladas en el fichero VCF subido:",
+        choices = NULL,
+        width = "100%",
+        size = 30,
+        selectize = FALSE
+      ),
+      width = 550,
+      open = "closed",
+      # Me gustaría añadir un texto diciendo que en el depslegable se puede 
+      # subir el fichero VCF debajo del símbolo >
+    ),
+    page_fillable( # Zona prinicipal
+      layout_columns(
+        card( # Introducir la variante de estudio
+          textInput(
+            inputId = "varianteEstudio",
+            label = "Introduce tu variante de estudio",
+            width = "100%",
+            placeholder = "Formato Cromosoma Posición Referencia Alternativa"
+          ),
+          card( # Aquí todos los filtros
+            
+          ),
+          col_width = c(4, 8)
         )
+      ),
+      card( # Aquí el gráfico lollipop
+        
+      )
     )
 )
 #### UI ####
 
 #### Server ####
 server <- function(input, output) {
-
-    output$distPlot <- renderPlot({
-        # generate bins based on input$bins from ui.R
-        x    <- faithful[, 2]
-        bins <- seq(min(x), max(x), length.out = input$bins + 1)
-
-        # draw the histogram with the specified number of bins
-        hist(x, breaks = bins, col = 'darkgray', border = 'white',
-             xlab = 'Waiting time to next eruption (in mins)',
-             main = 'Histogram of waiting times')
-    })
+  #### Zona sidebar ####
+  variantesVCFCrudo <- reactive({
+    req(input$VCFCrudo)
+    
+    vcf <- readVcf(
+      file = input$VCFCrudo$datapath,
+      genome = "hg38"
+    ) # Fichero en crudo
+    
+    # Cromosoma de VCF - 
+    # Tengo que repetir el número de veces de lengths el valor de Values: 
+    cromosoma <- rep(
+      seqnames(rowRanges(vcf))@values, 
+      times = seqnames(rowRanges(vcf))@lengths
+    ) %>% as.character()
+    
+    # Inicio:
+    inicio <- ranges(rowRanges(vcf))@start
+    
+    # ID: 
+    ID <- ranges(rowRanges(vcf))@NAMES
+    # Si alguno está vacío le ponemos un punto:
+    ID[is.na(ID)] <- "."
+    
+    # Referencia - El aminoácido que debería haber:
+    referencia <- ref(vcf) %>% as.character()
+    
+    # Alternativa - El aminoácido que realmente hay:
+    alternativa <- alt(vcf) %>% unlist() %>% as.character()
+    
+    # Luego:
+    paste0(
+      cromosoma, " ", inicio, " ", ID, " ", referencia, " ", alternativa
+    )
+    
+  })
+  
+  observeEvent(
+    input$VCFCrudo,
+    updateSelectInput(
+      inputId = "varianteVCFSelect",
+      choices = variantesVCFCrudo()
+    )
+  )
+  #### Zona sidebar ####
 }
 #### Server ####
 
