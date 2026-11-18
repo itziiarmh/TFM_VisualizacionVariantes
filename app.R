@@ -23,7 +23,8 @@ library(shinyWidgets)
 ui <- page_sidebar(
     
     title = "Visualización de variantes genéticas",
-
+    
+    #### Sidebar ####
     sidebar = sidebar( # Carga del fichero VCF en crudo y selección de las posibles variantes encontradas
       fileInput(
         inputId = "VCFCrudo",
@@ -46,8 +47,11 @@ ui <- page_sidebar(
       # Me gustaría añadir un texto diciendo que en el depslegable se puede 
       # subir el fichero VCF debajo del símbolo >
     ),
+    #### Sidebar ####
+    
     page_fillable( # Zona prinicipal
       layout_columns(
+        #### Card variante ####
         card( # Introducir la variante de estudio
           textInput(
             inputId = "varianteEstudio",
@@ -58,12 +62,17 @@ ui <- page_sidebar(
           value_box( # Información relativa a la variante de estudio
             title = "Información relativa a la variante de estudio",
             value = renderText(infoValueBox())
+          ),
+          tableOutput(
+            outputId = "pruebas"
           )
         ),
+        #### Card variante ####
+        #### Card filtros ####
         card( # Aquí todos los filtros
           card_header("Filtros"),
           
-          #### Tags ####
+          ##### Tags #####
           # Voy a usar aquí bastante tags para ir personalizando: 
           # https://shiny.posit.co/r/articles/build/tag-glossary/ + Gemini
           tags$head(
@@ -135,7 +144,7 @@ ui <- page_sidebar(
               
             "))
           ),
-          #### Tags ####
+          ##### Tags #####
           
           fluidRow(
             # Estrellas de ClinVar: Mi idea es utilizar checkboxGroupInput pero
@@ -176,24 +185,32 @@ ui <- page_sidebar(
             justified = TRUE,
             individual = TRUE,
             width = "100%",
-            choices = c(
+            choiceNames = c(
               "Variante patogénica", "Variante probablemente patogénica", 
               "Variante de significado clínico desconocido",
               "Variante probablemente benigna", "Variante benigna"
             ),
+            choiceValues = c(
+              "Pathogenic", "Likely pathogenic", "Uncertain significance",
+              "Likely benign", "Benign"
+            ),
             selected = c(
-              "Variante patogénica", "Variante probablemente patogénica", 
-              "Variante de significado clínico desconocido",
-              "Variante probablemente benigna", "Variante benigna"
+              "Pathogenic", "Likely pathogenic", "Uncertain significance",
+              "Likely benign", "Benign"
             )
           )
         ),
         col_widths = c(4, 8),
         max_height = "400px"
       ),
+      #### Card filtros ####
+      #### Card gráfico ####
       card( # Aquí el gráfico lollipop
-        
+        goslingOutput(
+          outputId = "graficoLollipop"
+        )
       )
+      #### Card gráfico ####
     )
 )
 #### UI ####
@@ -244,7 +261,126 @@ server <- function(input, output) {
       choices = variantesVCFCrudo()
     )
   )
+  
+  # Rellenar textInput en caso de que se elija mediante VCF crudo
+  observeEvent(
+    input$varianteVCFSelect,
+    updateTextInput(
+      inputId = "varianteEstudio",
+      value = input$varianteVCFSelect
+    )
+  )
   #### Zona sidebar ####
+  
+  #### APIs ####
+  # La cosa es que tú primero buscas con eSearch el ID de las variantes que hay  
+  # en el intervalo de interés y después pasas a usar eSummary para la  
+  # clasificación de la patogeneidad:
+  
+  IDs_eSearch <- reactive({
+    req(input$varianteEstudio)
+    
+    varianteEstudio <- input$varianteEstudio %>% 
+      stringr::str_split(
+        pattern = " "
+      )
+    
+    esearch <- POST(
+      url = paste0(
+        "http://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=clinvar&",
+        "term=",
+        varianteEstudio[[1]][1],
+        "[chr]+AND+",
+        varianteEstudio[[1]][2] %>% as.numeric() - 300, ":",
+        varianteEstudio[[1]][2] %>% as.numeric() + 300,
+        "[chrpos]&retmode=json"
+      ),
+      content_type("application/json"), 
+      accept("application/json")
+    ) %>% httr::content() %>% toJSON() %>% fromJSON()
+    
+    esearch$esearchresult$idlist %>% as.vector()
+    
+  })
+  output$pruebas <- renderTable(eSummary())
+  eSummary <- reactive({
+    req(IDs_eSearch(), input$starClinVar, input$selectClasificacion)
+    
+    esummary <- POST(
+      url = paste0(
+        "http://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=clinvar&",
+        "id=",
+        IDs_eSearch() %>% paste0(collapse = ","),
+        "&retmode=json"
+      ),
+      content_type("application/json"), 
+      accept("application/json")
+    ) %>% httr::content() %>% toJSON() %>% fromJSON()
+    
+    dicc_RS_GS <- data.frame(
+      GoldStart = c(
+        "Cuatro", "Tres", "Dos", "Una", "Una", "Ninguna", "Ninguna", "Ninguna"
+      ),
+      GoldStartN = c(4, 3, 2, 1, 1, 0, 0, 0),
+      ReviewStatus = c(
+        "practice guideline", "reviewed by expert panel", 
+        "criteria provided, multiple submitters, no conflicts",
+        "criteria provided, conflicting classifications",
+        "criteria provided, single submitter", "no assertion criteria provided",
+        "no classification provided", "no classification for the individual variant"
+      )
+    )
+    
+    bind_rows(lapply(esummary$result[IDs_eSearch()], function(variante) {
+      data.frame(
+        ID = variante$uid,
+        Titulo = variante$title,
+        Clasificacion = paste(
+          variante$germline_classification$description, collapse = ", "
+        ),
+        ReviewStatus = paste(
+          variante$germline_classification$review_status, collapse = ", "
+        )
+      )
+    })) %>% 
+      merge(
+        dicc_RS_GS
+      ) %>% 
+      dplyr::filter(
+        GoldStartN %in% input$starClinVar
+      ) %>% 
+      dplyr::filter(
+        Clasificacion %in% input$selectClasificacion
+      )
+  })
+  
+  VEP <- reactive({
+    req(input$varianteEstudio)
+    
+    VEP <- POST(
+      url = "https://rest.ensembl.org/vep/human/region?mane=1",
+      content_type("application/json"), 
+      accept("application/json"), 
+      body = paste0('{ "variants" : ["', input$varianteEstudio, '"] }') 
+    )
+    
+    VEP <- data.frame(t(sapply(content(VEP),c)))
+    
+    VEP <- unlist(VEP$transcript_consequences$transcript_consequences)
+    
+    data.frame(
+      protein_start = as.vector(VEP)[which(names(VEP) == "protein_start")],
+      amino_acids = as.vector(VEP)[which(names(VEP) == "amino_acids")],
+      consequence_terms1 = as.vector(VEP)[
+        which(names(VEP) == "consequence_terms1")
+      ],
+      consequence_terms2 = as.vector(VEP)[
+        which(names(VEP) == "consequence_terms2")
+      ]
+    )
+    
+  })
+  #### APIs ####
 }
 #### Server ####
 
