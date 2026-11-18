@@ -7,6 +7,7 @@ library(VariantAnnotation)
 library(shiny.gosling)
 library(dplyr)
 library(bslib)
+library(shinyWidgets)
 #### Librerías ####
 
 #### Definición de los visuales en JavaScript ####
@@ -54,11 +55,141 @@ ui <- page_sidebar(
             width = "100%",
             placeholder = "Formato Cromosoma Posición Referencia Alternativa"
           ),
-          card( # Aquí todos los filtros
+          value_box( # Información relativa a la variante de estudio
+            title = "Información relativa a la variante de estudio",
+            value = renderText(infoValueBox())
+          )
+        ),
+        card( # Aquí todos los filtros
+          card_header("Filtros"),
+          
+          #### Tags ####
+          # Voy a usar aquí bastante tags para ir personalizando: 
+          # https://shiny.posit.co/r/articles/build/tag-glossary/ + Gemini
+          tags$head(
+            tags$style(HTML("
+            /* Para centrar los prettyCheckBoxGroup de SpaceAI y BLOSUM62 */
+              #selectPlugin .shiny-options-group {
+                display: flex;
+                justify-content: space-evenly;
+                align-items: center;
+                width: 100%;
+              }
+              
+            /* Separar el label de las opciones */
+              #selectPlugin .control-label {
+                margin-bottom: 18px;
+              }
             
+            /* Quitar el cuadrado del fondo de las estrellas y el borde: */
+              #starClinVar .btn {
+                background-color: transparent;
+                border: none;
+                box-shadow: none;
+                color: #C1CDCD;
+              }
+            
+            /* Que cuando se activen sí sean amarillas: */
+              #starClinVar .btn.active,
+              #starClinVar .btn:hover,
+              #starClinVar .btn-check:checked + .btn {
+                background-color: transparent;
+                border: none;
+                box-shadow: none;
+                color: #FFD700;
+              }
+            
+            /* Que sean más grandes y rellenas por dentro */
+              #starClinVar .btn i {
+                font-size: 1em;
+                font-weight: 900;
+              }
+            
+            /* Quitar el cuadrado del fondo de la clasificación y el borde: */
+              #selectClasificacion .btn {
+                background-color: transparent;
+                border: none;
+                box-shadow: none;
+                color: #C1CDCD;
+              }
+            
+            /* Que cuando se activen sí queden en color azul claro y rellenas: */
+              #selectClasificacion .btn.active,
+              #selectClasificacion .btn:hover,
+              #selectClasificacion .btn-check:checked + .btn {
+                background-color: transparent;
+                border: none;
+                box-shadow: none;
+                color: #000000;
+              }
+            
+            /* Que sean más pequeñas las letras */
+              #selectClasificacion .btn {
+                font-size: 0.8em;
+              }
+            
+            /* Separar el label de las opciones */
+              #selectClasificacion .btn-group-container-sw {
+                margin-top: 20px;
+              }
+              
+            "))
           ),
-          col_width = c(4, 8)
-        )
+          #### Tags ####
+          
+          fluidRow(
+            # Estrellas de ClinVar: Mi idea es utilizar checkboxGroupInput pero
+            # usando forma de estrella en vez de caja y que sean amarillas al pulsar.
+            # He visto el cambio de color en las cajas en 
+            # https://stackoverflow.com/questions/62460722/r-shiny-change-colour-of-individual-check-boxes-in-checkboxgroupinput
+            # si utilizo shinyWidget y personalizo la forma con CSS, tendré estrellas
+            
+            checkboxGroupButtons(
+              inputId = "starClinVar",
+              label = "Estrellas en ClinVar:",
+              justified = TRUE,
+              individual = TRUE,
+              width = "50%",
+              choiceNames = list(
+                icon("circle"), icon("star"), icon("star"), 
+                icon("star"), icon("star")
+              ),
+              choiceValues = 0:4,
+              selected = 0:4
+            ),
+            prettyCheckboxGroup(
+              inputId = "selectPlugin",
+              label = "Incluir anotaciones mediante el plugin de VEP:",
+              choices = c("Space AI", "BLOSUM62"),
+              shape = "round",
+              fill = TRUE,
+              status = "success",
+              width = "50%",
+              inline = TRUE
+            )
+          ),
+          br(),
+          
+          checkboxGroupButtons(
+            inputId = "selectClasificacion",
+            label = "Clasificación:",
+            justified = TRUE,
+            individual = TRUE,
+            width = "100%",
+            choices = c(
+              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante de significado clínico desconocido",
+              "Variante probablemente benigna", "Variante benigna"
+            ),
+            selected = c(
+              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante de significado clínico desconocido",
+              "Variante probablemente benigna", "Variante benigna"
+            )
+          )
+        ),
+        col_widths = c(4, 8),
+        max_height = "400px"
       ),
       card( # Aquí el gráfico lollipop
         
