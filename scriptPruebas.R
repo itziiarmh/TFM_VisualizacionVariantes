@@ -75,7 +75,7 @@ esearch <- POST(
   ),
   content_type("application/json"), 
   accept("application/json")
-) %>% content() %>% toJSON() %>% fromJSON()
+) %>% httr::content() %>% toJSON() %>% fromJSON()
 
 IDsInteres <- esearch$esearchresult$idlist %>% as.vector()
 
@@ -120,7 +120,7 @@ esummary <- POST(
   ),
   content_type("application/json"), 
   accept("application/json")
-) %>% content() %>% toJSON() %>% fromJSON()
+) %>% httr::content() %>% toJSON() %>% fromJSON()
 
 
 # Una tabla con la info de todas neecsaria para la app:

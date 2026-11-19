@@ -169,7 +169,8 @@ ui <- page_sidebar(
             prettyCheckboxGroup(
               inputId = "selectPlugin",
               label = "Incluir anotaciones mediante el plugin de VEP:",
-              choices = c("Space AI", "BLOSUM62"),
+              choiceNames = c("Splice AI", "BLOSUM62"),
+              choiceValues = c("SpliceAI=2", "Blosum62=1"),
               shape = "round",
               fill = TRUE,
               status = "success",
@@ -272,6 +273,11 @@ server <- function(input, output) {
   )
   #### Zona sidebar ####
   
+  # Hay que verificar que el la variante de input tiene sentido:
+  varianteInputValida <- reactive({
+    
+  })
+  
   #### APIs ####
   # La cosa es que tú primero buscas con eSearch el ID de las variantes que hay  
   # en el intervalo de interés y después pasas a usar eSummary para la  
@@ -302,7 +308,7 @@ server <- function(input, output) {
     esearch$esearchresult$idlist %>% as.vector()
     
   })
-  output$pruebas <- renderTable(eSummary())
+  output$pruebas <- renderTable(VEP_VarianteInput())
   eSummary <- reactive({
     req(IDs_eSearch(), input$starClinVar, input$selectClasificacion)
     
@@ -340,6 +346,11 @@ server <- function(input, output) {
         ),
         ReviewStatus = paste(
           variante$germline_classification$review_status, collapse = ", "
+        ),
+        Chr = variante$chr_sort,
+        chrPos = variante$location_sort,
+        molecularConsequence = paste(
+          variante$molecular_consequence_list, collapse = ", "
         )
       )
     })) %>% 
@@ -354,11 +365,21 @@ server <- function(input, output) {
       )
   })
   
-  VEP <- reactive({
+  VEP_VarianteInput <- reactive({
     req(input$varianteEstudio)
+    # https://rest.ensembl.org/documentation/info/vep_region_post
+    
+    if(!is.null(input$selectPlugin)) {
+      url <- paste0(
+        "https://rest.ensembl.org/vep/human/region?mane=1&",
+        paste0(input$selectPlugin, collapse = "&")
+      )
+    } else {
+      url <- "https://rest.ensembl.org/vep/human/region?mane=1"
+    }
     
     VEP <- POST(
-      url = "https://rest.ensembl.org/vep/human/region?mane=1",
+      url = url,
       content_type("application/json"), 
       accept("application/json"), 
       body = paste0('{ "variants" : ["', input$varianteEstudio, '"] }') 
@@ -380,7 +401,53 @@ server <- function(input, output) {
     )
     
   })
+  
+  VEP <- reactive({
+    req(eSummary())
+    # VOY POR AQUÍ!!!
+    if(!is.null(input$selectPlugin)) {
+      url <- paste0(
+        "https://rest.ensembl.org/vep/human/hgvs?mane=1&",
+        paste0(input$selectPlugin, collapse = "&")
+      )
+    } else {
+      url <- "https://rest.ensembl.org/vep/human/region?mane=1"
+    }
+    
+    VEP <- POST(
+      url = "https://rest.ensembl.org/vep/human/hgvs?mane=1",
+      content_type("application/json"), 
+      accept("application/json"), 
+      body = paste0(
+        '{ "hgvs_notations" : ["', 
+          eSummary()$Titulo %>% paste0(collapse = "', '"), 
+        '"] }'
+      ) 
+    )
+    
+    VEP <- data.frame(t(sapply(content(VEP),c)))
+    
+    VEP <- unlist(VEP$transcript_consequences$transcript_consequences)
+    
+    data.frame(
+      protein_start = as.vector(VEP)[which(names(VEP) == "protein_start")],
+      amino_acids = as.vector(VEP)[which(names(VEP) == "amino_acids")],
+      consequence_terms1 = as.vector(VEP)[
+        which(names(VEP) == "consequence_terms1")
+      ],
+      consequence_terms2 = as.vector(VEP)[
+        which(names(VEP) == "consequence_terms2")
+      ]
+    )
+    
+  })
   #### APIs ####
+  
+  #### Montar el gráfico ####
+  output$graficoLollipop <- renderGosling({
+    
+  })
+  #### Montar el gráfico ####
 }
 #### Server ####
 
