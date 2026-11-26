@@ -57,7 +57,7 @@ ui <- page_sidebar(
             inputId = "varianteEstudio",
             label = "Introduce tu variante de estudio",
             width = "100%",
-            placeholder = "Formato Cromosoma Posición Referencia Alternativa"
+            placeholder = "Formato: Cromosoma Posición ID Referencia Alternativa"
           ),
           value_box( # Información relativa a la variante de estudio
             title = "Información relativa a la variante de estudio",
@@ -207,6 +207,7 @@ ui <- page_sidebar(
       #### Card filtros ####
       #### Card gráfico ####
       card( # Aquí el gráfico lollipop
+        use_gosling(),
         goslingOutput(
           outputId = "graficoLollipop"
         )
@@ -232,7 +233,7 @@ server <- function(input, output) {
     cromosoma <- rep(
       seqnames(rowRanges(vcf))@values, 
       times = seqnames(rowRanges(vcf))@lengths
-    ) %>% as.character()
+    )  |>  as.character()
     
     # Inicio:
     inicio <- ranges(rowRanges(vcf))@start
@@ -243,10 +244,10 @@ server <- function(input, output) {
     ID[is.na(ID)] <- "."
     
     # Referencia - El aminoácido que debería haber:
-    referencia <- ref(vcf) %>% as.character()
+    referencia <- ref(vcf)  |>  as.character()
     
     # Alternativa - El aminoácido que realmente hay:
-    alternativa <- alt(vcf) %>% unlist() %>% as.character()
+    alternativa <- alt(vcf) |> unlist() |> as.character()
     
     # Luego:
     paste0(
@@ -286,7 +287,7 @@ server <- function(input, output) {
   IDs_eSearch <- reactive({
     req(input$varianteEstudio)
     
-    varianteEstudio <- input$varianteEstudio %>% 
+    varianteEstudio <- input$varianteEstudio |> 
       stringr::str_split(
         pattern = " "
       )
@@ -297,18 +298,18 @@ server <- function(input, output) {
         "term=",
         varianteEstudio[[1]][1],
         "[chr]+AND+",
-        varianteEstudio[[1]][2] %>% as.numeric() - 300, ":",
-        varianteEstudio[[1]][2] %>% as.numeric() + 300,
+        varianteEstudio[[1]][2] |> as.numeric() - 300, ":",
+        varianteEstudio[[1]][2] |> as.numeric() + 300,
         "[chrpos]&retmode=json"
       ),
       content_type("application/json"), 
       accept("application/json")
-    ) %>% httr::content() %>% toJSON() %>% fromJSON()
+    ) |> httr::content() |> toJSON() |> fromJSON()
     
-    esearch$esearchresult$idlist %>% as.vector()
+    esearch$esearchresult$idlist |> as.vector()
     
   })
-  output$pruebas <- renderTable(VEP_VarianteInput())
+  
   eSummary <- reactive({
     req(IDs_eSearch(), input$starClinVar, input$selectClasificacion)
     
@@ -316,18 +317,18 @@ server <- function(input, output) {
       url = paste0(
         "http://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=clinvar&",
         "id=",
-        IDs_eSearch() %>% paste0(collapse = ","),
+        IDs_eSearch() |> paste0(collapse = ","),
         "&retmode=json"
       ),
       content_type("application/json"), 
       accept("application/json")
-    ) %>% httr::content() %>% toJSON() %>% fromJSON()
+    ) |> httr::content() |> toJSON() |> fromJSON()
     
     dicc_RS_GS <- data.frame(
-      GoldStart = c(
+      GoldStar = c(
         "Cuatro", "Tres", "Dos", "Una", "Una", "Ninguna", "Ninguna", "Ninguna"
       ),
-      GoldStartN = c(4, 3, 2, 1, 1, 0, 0, 0),
+      GoldStarN = c(4, 3, 2, 1, 1, 0, 0, 0),
       ReviewStatus = c(
         "practice guideline", "reviewed by expert panel", 
         "criteria provided, multiple submitters, no conflicts",
@@ -338,6 +339,12 @@ server <- function(input, output) {
     )
     
     bind_rows(lapply(esummary$result[IDs_eSearch()], function(variante) {
+      pos <- variante$variation_set$variation_loc |> 
+        as.data.frame() |> 
+        dplyr::filter(
+          assembly_name == "GRCh38"
+        )
+      
       data.frame(
         ID = variante$uid,
         Titulo = variante$title,
@@ -347,19 +354,20 @@ server <- function(input, output) {
         ReviewStatus = paste(
           variante$germline_classification$review_status, collapse = ", "
         ),
-        Chr = variante$chr_sort,
-        chrPos = variante$location_sort,
+        chr = unlist(pos$chr),
+        start = unlist(pos$start),
+        stop = unlist(pos$stop),
         molecularConsequence = paste(
           variante$molecular_consequence_list, collapse = ", "
         )
       )
-    })) %>% 
+    })) |> 
       merge(
         dicc_RS_GS
-      ) %>% 
+      ) |> 
       dplyr::filter(
-        GoldStartN %in% input$starClinVar
-      ) %>% 
+        GoldStarN %in% input$starClinVar
+      ) |> 
       dplyr::filter(
         Clasificacion %in% input$selectClasificacion
       )
@@ -369,15 +377,8 @@ server <- function(input, output) {
     req(input$varianteEstudio)
     # https://rest.ensembl.org/documentation/info/vep_region_post
     
-    if(!is.null(input$selectPlugin)) {
-      url <- paste0(
-        "https://rest.ensembl.org/vep/human/region?mane=1&",
-        paste0(input$selectPlugin, collapse = "&")
-      )
-    } else {
-      url <- "https://rest.ensembl.org/vep/human/region?mane=1"
-    }
-    
+    url <- "https://rest.ensembl.org/vep/human/region?hgvs=1&mane=1&SpliceAI=2&Blosum62=1"
+    # browser()
     VEP <- POST(
       url = url,
       content_type("application/json"), 
@@ -385,66 +386,264 @@ server <- function(input, output) {
       body = paste0('{ "variants" : ["', input$varianteEstudio, '"] }') 
     )
     
-    VEP <- data.frame(t(sapply(content(VEP),c)))
+    VEP <- fromJSON(toJSON(httr::content(VEP)))
     
-    VEP <- unlist(VEP$transcript_consequences$transcript_consequences)
+    infoTranscript <- VEP$transcript_consequences[[1]] |> 
+      dplyr::filter(
+        mane == "MANE_Select"
+      )
     
-    data.frame(
-      protein_start = as.vector(VEP)[which(names(VEP) == "protein_start")],
-      amino_acids = as.vector(VEP)[which(names(VEP) == "amino_acids")],
-      consequence_terms1 = as.vector(VEP)[
-        which(names(VEP) == "consequence_terms1")
-      ],
-      consequence_terms2 = as.vector(VEP)[
-        which(names(VEP) == "consequence_terms2")
-      ]
+    # Como sólo está la info de los plugin en el caso de las variantes 
+    # missense, en las otras relleno con NA para que no me de error el bucle
+    infoTranscript[
+      setdiff(
+        x = c(
+          "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
+          "impact", "hgvsp", "hgvsc", "blosum62", "spliceai"
+        ), 
+        y = names(infoTranscript)
+      )
+    ] <- NA
+    
+    cbind(
+      data.frame(
+        input = unlist(VEP$input)[1]
+      ),
+      infoTranscript |> 
+        dplyr::select(
+          amino_acids, gene_symbol, protein_start, consequence_terms, 
+          impact, hgvsp, hgvsc, blosum62, spliceai
+        ) |> 
+        dplyr::mutate_at(
+          vars(
+            c(
+              "amino_acids", "gene_symbol", "protein_start", 
+              "consequence_terms", "impact", "hgvsp", "hgvsc", "blosum62"
+            )
+          ),
+          ~ unlist(.x)
+        )
     )
     
   })
   
   VEP <- reactive({
     req(eSummary())
-    # VOY POR AQUÍ!!!
+    # https://rest.ensembl.org/documentation/info/vep_hgvs_post
+    
     if(!is.null(input$selectPlugin)) {
       url <- paste0(
-        "https://rest.ensembl.org/vep/human/hgvs?mane=1&",
+        "https://rest.ensembl.org/vep/human/hgvs?hgvs=1&mane=1&",
         paste0(input$selectPlugin, collapse = "&")
       )
+      
+      variablesSelecionadas <- c(
+        "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
+        "impact", "hgvsp", "hgvsc", 
+        stringr::str_sub(input$selectPlugin, end = -3) |> tolower()
+      )
+      
     } else {
-      url <- "https://rest.ensembl.org/vep/human/region?mane=1"
+      url <- "https://rest.ensembl.org/vep/human/hgvs?hgvs=1&mane=1"
+      
+      variablesSelecionadas <- c(
+        "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
+        "impact", "hgvsp", "hgvsc"
+      )
     }
     
+    eSummaryTitulo <- eSummary()$Titulo |>
+      stringr::str_remove(
+        pattern = "\\(.[^)]*\\)" #?regex -> El primer paréntesis
+      ) |>
+      stringr::str_remove(
+        pattern = "\\s\\(.[^)]*\\)" # El segundo paréntesis con el espacio de delante
+      )
+    
+    eSummaryGen <- data.frame(
+      input = eSummary()$Titulo |>
+        stringr::str_remove(
+          pattern = "\\(.[^)]*\\)" #?regex -> El primer paréntesis
+        ) |>
+        stringr::str_remove(
+          pattern = "\\s\\(.[^)]*\\)" # El segundo paréntesis con el espacio de delante
+        ),
+      gene_symbol = eSummary()$Titulo |>
+        stringr::str_extract(
+          pattern = "\\(.[^)]*\\)" # Lo de dentro del primer paréntesis
+        ) |> 
+        stringr::str_remove(
+          pattern = "\\("
+        ) |> 
+        stringr::str_remove(
+          pattern = "\\)"
+        )
+    )
+    
     VEP <- POST(
-      url = "https://rest.ensembl.org/vep/human/hgvs?mane=1",
+      url = url,
       content_type("application/json"), 
       accept("application/json"), 
       body = paste0(
         '{ "hgvs_notations" : ["', 
-          eSummary()$Titulo %>% paste0(collapse = "', '"), 
+        eSummaryTitulo |> paste0(collapse = '", "'), 
         '"] }'
       ) 
     )
     
-    VEP <- data.frame(t(sapply(content(VEP),c)))
+    VEP <- fromJSON(toJSON(httr::content(VEP)))
     
-    VEP <- unlist(VEP$transcript_consequences$transcript_consequences)
+    data <- data.frame()
     
-    data.frame(
-      protein_start = as.vector(VEP)[which(names(VEP) == "protein_start")],
-      amino_acids = as.vector(VEP)[which(names(VEP) == "amino_acids")],
-      consequence_terms1 = as.vector(VEP)[
-        which(names(VEP) == "consequence_terms1")
-      ],
-      consequence_terms2 = as.vector(VEP)[
-        which(names(VEP) == "consequence_terms2")
-      ]
+    for (i in 1:nrow(VEP)) {
+      infoTranscript <- VEP$transcript_consequences[[i]] |> 
+        dplyr::filter(
+          mane == "MANE_Select"
+        )
+      
+      # Como sólo está la info de los plugin en el caso de las variantes 
+      # missense, en las otras relleno con NA para que no me de error el bucle
+      infoTranscript[
+        setdiff(
+          x = variablesSelecionadas, 
+          y = names(infoTranscript)
+        )
+      ] <- NA
+      
+      data <- rbind(
+        data,
+        cbind(
+          data.frame(
+            input = unlist(VEP$input)[i]
+          ),
+          infoTranscript |> 
+            dplyr::select(
+              all_of(variablesSelecionadas)
+            ) |> 
+            dplyr::mutate(
+              consequence_terms = sapply(
+                consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+              )
+            ) |> 
+            dplyr::mutate_at(
+              vars(
+                variablesSelecionadas[
+                  !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
+                ]
+              ),
+              ~ unlist(.x)
+            )
+        )
+      )
+      
+    }
+    
+    data <- merge(
+      eSummaryGen,
+      data
     )
     
   })
   #### APIs ####
   
   #### Montar el gráfico ####
+  # output$pruebas <- renderTable(VEP_VarianteInput())
+  
+  infoGosling <- reactive({
+    req(eSummary(), VEP(), VEP_VarianteInput())
+    # browser()
+    info <- merge(
+      eSummary() |> 
+        dplyr::select(
+          - GoldStarN
+        ) |> 
+        dplyr::mutate(
+          input = Titulo |>
+            stringr::str_remove(
+              pattern = "\\(.[^)]*\\)" #?regex -> El primer paréntesis
+            ) |>
+            stringr::str_remove(
+              pattern = "\\s\\(.[^)]*\\)" # El segundo paréntesis con el espacio de delante
+            )
+        ),
+      VEP()
+    ) |> 
+      dplyr::mutate(
+        esVarianteEstudio = hgvsc == unique(VEP_VarianteInput()$hgvsc)
+      )
+    
+    if(!(TRUE %in% info$esVarianteEstudio)) {
+      info <- dplyr::bind_rows(
+        info,
+        VEP_VarianteInput() |> 
+          dplyr::mutate(
+            Clasificacion = "Variante de estudio sin clasificación"
+          ) |> 
+          dplyr::mutate(
+            esVarianteEstudio = TRUE
+          ) |> 
+          dplyr::select(
+            dplyr::any_of(names(info))
+          )
+      )
+    }
+    
+    info |> 
+      dplyr::mutate(
+        chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
+      ) |> 
+      merge(
+        # Para asignar una altura según la clasificación
+        data.frame(
+          Clasificacion = c(
+            "Pathogenic", "Likely pathogenic", "Uncertain significance",
+            "Likely benign", "Benign", "Variante de estudio sin clasificación"
+          ),
+          altura = 5:0
+        )
+      ) |> 
+      dplyr::mutate(
+        start = as.numeric(start)
+      ) |> 
+      dplyr::mutate(
+        stop = as.numeric(stop)
+      )
+    
+  })
+  
   output$graficoLollipop <- renderGosling({
+    req(infoGosling())
+    # browser()
+    # Lees los datos
+    track <- track_data(
+      values = jsonlite::toJSON(infoGosling()),
+      type = "json",
+      chromosomeField = "chr",
+      genomicFields = c("start", "stop")
+    )
+    
+    # Pones las líneas de los puntos con las alturas:
+    track_lineas <- add_single_track(
+      data = track,
+      mark = "bar",
+      x = visual_channel_x(field = "start", type = "genomic"),
+      y = visual_channel_y(field = "altura", type = "quantitative"),
+      color = visual_channel_color(value = "#838B8B")
+    ) 
+    
+    gosling(
+      component_id = "lollipop",
+      composed_views = arrange_views(
+        assembly = "hg38",
+        views = list(
+          compose_view(
+            multi = TRUE,
+            layout = "parallel",
+            tracks = list(track_lineas)
+          )
+        )
+      )
+    )
     
   })
   #### Montar el gráfico ####
