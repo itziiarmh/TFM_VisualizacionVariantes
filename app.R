@@ -23,6 +23,7 @@ library(shinyWidgets)
 ui <- page_sidebar(
     
     title = "Visualización de variantes genéticas",
+    use_gosling(),
     
     #### Sidebar ####
     sidebar = sidebar( # Carga del fichero VCF en crudo y selección de las posibles variantes encontradas
@@ -49,171 +50,170 @@ ui <- page_sidebar(
     ),
     #### Sidebar ####
     
-    page_fillable( # Zona prinicipal
+    # Zona prinicipal
       layout_columns(
-        #### Card variante ####
-        card( # Introducir la variante de estudio
-          textInput(
-            inputId = "varianteEstudio",
-            label = "Introduce tu variante de estudio",
-            width = "100%",
-            placeholder = "Formato: Cromosoma Posición ID Referencia Alternativa"
-          ),
-          value_box( # Información relativa a la variante de estudio
-            title = "Información relativa a la variante de estudio",
-            value = renderText(infoValueBox())
-          ),
-          tableOutput(
-            outputId = "pruebas"
-          )
+      #### Card variante ####
+      card( # Introducir la variante de estudio
+        textInput(
+          inputId = "varianteEstudio",
+          label = "Introduce tu variante de estudio",
+          width = "100%",
+          placeholder = "Formato: Cromosoma Posición ID Referencia Alternativa"
         ),
-        #### Card variante ####
-        #### Card filtros ####
-        card( # Aquí todos los filtros
-          card_header("Filtros"),
+        value_box( # Información relativa a la variante de estudio
+          title = "Información relativa a la variante de estudio",
+          value = renderText(infoValueBox())
+        ),
+        tableOutput(
+          outputId = "pruebas"
+        )
+      ),
+      #### Card variante ####
+      #### Card filtros ####
+      card( # Aquí todos los filtros
+        card_header("Filtros"),
+        
+        ##### Tags #####
+        # Voy a usar aquí bastante tags para ir personalizando: 
+        # https://shiny.posit.co/r/articles/build/tag-glossary/ + Gemini
+        tags$head(
+          tags$style(HTML("
+          /* Para centrar los prettyCheckBoxGroup de SpaceAI y BLOSUM62 */
+            #selectPlugin .shiny-options-group {
+              display: flex;
+              justify-content: space-evenly;
+              align-items: center;
+              width: 100%;
+            }
+            
+          /* Separar el label de las opciones */
+            #selectPlugin .control-label {
+              margin-bottom: 18px;
+            }
           
-          ##### Tags #####
-          # Voy a usar aquí bastante tags para ir personalizando: 
-          # https://shiny.posit.co/r/articles/build/tag-glossary/ + Gemini
-          tags$head(
-            tags$style(HTML("
-            /* Para centrar los prettyCheckBoxGroup de SpaceAI y BLOSUM62 */
-              #selectPlugin .shiny-options-group {
-                display: flex;
-                justify-content: space-evenly;
-                align-items: center;
-                width: 100%;
-              }
-              
-            /* Separar el label de las opciones */
-              #selectPlugin .control-label {
-                margin-bottom: 18px;
-              }
-            
-            /* Quitar el cuadrado del fondo de las estrellas y el borde: */
-              #starClinVar .btn {
-                background-color: transparent;
-                border: none;
-                box-shadow: none;
-                color: #C1CDCD;
-              }
-            
-            /* Que cuando se activen sí sean amarillas: */
-              #starClinVar .btn.active,
-              #starClinVar .btn:hover,
-              #starClinVar .btn-check:checked + .btn {
-                background-color: transparent;
-                border: none;
-                box-shadow: none;
-                color: #FFD700;
-              }
-            
-            /* Que sean más grandes y rellenas por dentro */
-              #starClinVar .btn i {
-                font-size: 1em;
-                font-weight: 900;
-              }
-            
-            /* Quitar el cuadrado del fondo de la clasificación y el borde: */
-              #selectClasificacion .btn {
-                background-color: transparent;
-                border: none;
-                box-shadow: none;
-                color: #C1CDCD;
-              }
-            
-            /* Que cuando se activen sí queden en color azul claro y rellenas: */
-              #selectClasificacion .btn.active,
-              #selectClasificacion .btn:hover,
-              #selectClasificacion .btn-check:checked + .btn {
-                background-color: transparent;
-                border: none;
-                box-shadow: none;
-                color: #000000;
-              }
-            
-            /* Que sean más pequeñas las letras */
-              #selectClasificacion .btn {
-                font-size: 0.8em;
-              }
-            
-            /* Separar el label de las opciones */
-              #selectClasificacion .btn-group-container-sw {
-                margin-top: 20px;
-              }
-              
-            "))
-          ),
-          ##### Tags #####
+          /* Quitar el cuadrado del fondo de las estrellas y el borde: */
+            #starClinVar .btn {
+              background-color: transparent;
+              border: none;
+              box-shadow: none;
+              color: #C1CDCD;
+            }
           
-          fluidRow(
-            # Estrellas de ClinVar: Mi idea es utilizar checkboxGroupInput pero
-            # usando forma de estrella en vez de caja y que sean amarillas al pulsar.
-            # He visto el cambio de color en las cajas en 
-            # https://stackoverflow.com/questions/62460722/r-shiny-change-colour-of-individual-check-boxes-in-checkboxgroupinput
-            # si utilizo shinyWidget y personalizo la forma con CSS, tendré estrellas
+          /* Que cuando se activen sí sean amarillas: */
+            #starClinVar .btn.active,
+            #starClinVar .btn:hover,
+            #starClinVar .btn-check:checked + .btn {
+              background-color: transparent;
+              border: none;
+              box-shadow: none;
+              color: #FFD700;
+            }
+          
+          /* Que sean más grandes y rellenas por dentro */
+            #starClinVar .btn i {
+              font-size: 1em;
+              font-weight: 900;
+            }
+          
+          /* Quitar el cuadrado del fondo de la clasificación y el borde: */
+            #selectClasificacion .btn {
+              background-color: transparent;
+              border: none;
+              box-shadow: none;
+              color: #C1CDCD;
+            }
+          
+          /* Que cuando se activen sí queden en color azul claro y rellenas: */
+            #selectClasificacion .btn.active,
+            #selectClasificacion .btn:hover,
+            #selectClasificacion .btn-check:checked + .btn {
+              background-color: transparent;
+              border: none;
+              box-shadow: none;
+              color: #000000;
+            }
+          
+          /* Que sean más pequeñas las letras */
+            #selectClasificacion .btn {
+              font-size: 0.8em;
+            }
+          
+          /* Separar el label de las opciones */
+            #selectClasificacion .btn-group-container-sw {
+              margin-top: 20px;
+            }
             
-            checkboxGroupButtons(
-              inputId = "starClinVar",
-              label = "Estrellas en ClinVar:",
-              justified = TRUE,
-              individual = TRUE,
-              width = "50%",
-              choiceNames = list(
-                icon("circle"), icon("star"), icon("star"), 
-                icon("star"), icon("star")
-              ),
-              choiceValues = 0:4,
-              selected = 0:4
-            ),
-            prettyCheckboxGroup(
-              inputId = "selectPlugin",
-              label = "Incluir anotaciones mediante el plugin de VEP:",
-              choiceNames = c("Splice AI", "BLOSUM62"),
-              choiceValues = c("SpliceAI=2", "Blosum62=1"),
-              shape = "round",
-              fill = TRUE,
-              status = "success",
-              width = "50%",
-              inline = TRUE
-            )
-          ),
-          br(),
+          "))
+        ),
+        ##### Tags #####
+        
+        fluidRow(
+          # Estrellas de ClinVar: Mi idea es utilizar checkboxGroupInput pero
+          # usando forma de estrella en vez de caja y que sean amarillas al pulsar.
+          # He visto el cambio de color en las cajas en 
+          # https://stackoverflow.com/questions/62460722/r-shiny-change-colour-of-individual-check-boxes-in-checkboxgroupinput
+          # si utilizo shinyWidget y personalizo la forma con CSS, tendré estrellas
           
           checkboxGroupButtons(
-            inputId = "selectClasificacion",
-            label = "Clasificación:",
+            inputId = "starClinVar",
+            label = "Estrellas en ClinVar:",
             justified = TRUE,
             individual = TRUE,
-            width = "100%",
-            choiceNames = c(
-              "Variante patogénica", "Variante probablemente patogénica", 
-              "Variante de significado clínico desconocido",
-              "Variante probablemente benigna", "Variante benigna"
+            width = "50%",
+            choiceNames = list(
+              icon("circle"), icon("star"), icon("star"), 
+              icon("star"), icon("star")
             ),
-            choiceValues = c(
-              "Pathogenic", "Likely pathogenic", "Uncertain significance",
-              "Likely benign", "Benign"
-            ),
-            selected = c(
-              "Pathogenic", "Likely pathogenic", "Uncertain significance",
-              "Likely benign", "Benign"
-            )
+            choiceValues = 0:4,
+            selected = 0:4
+          ),
+          prettyCheckboxGroup(
+            inputId = "selectPlugin",
+            label = "Incluir anotaciones mediante el plugin de VEP:",
+            choiceNames = c("Splice AI", "BLOSUM62"),
+            choiceValues = c("SpliceAI=2", "Blosum62=1"),
+            shape = "round",
+            fill = TRUE,
+            status = "success",
+            width = "50%",
+            inline = TRUE
           )
         ),
-        col_widths = c(4, 8),
-        max_height = "400px"
-      ),
-      #### Card filtros ####
-      #### Card gráfico ####
-      card( # Aquí el gráfico lollipop
-        use_gosling(),
-        goslingOutput(
-          outputId = "graficoLollipop"
+        br(),
+        
+        checkboxGroupButtons(
+          inputId = "selectClasificacion",
+          label = "Clasificación:",
+          justified = TRUE,
+          individual = TRUE,
+          width = "100%",
+          choiceNames = c(
+            "Variante patogénica", "Variante probablemente patogénica", 
+            "Variante de significado clínico desconocido",
+            "Variante probablemente benigna", "Variante benigna"
+          ),
+          choiceValues = c(
+            "Pathogenic", "Likely pathogenic", "Uncertain significance",
+            "Likely benign", "Benign"
+          ),
+          selected = c(
+            "Pathogenic", "Likely pathogenic", "Uncertain significance",
+            "Likely benign", "Benign"
+          )
         )
-      )
-      #### Card gráfico ####
+      ),
+      col_widths = c(4, 8),
+      max_height = "400px"
+    ),
+    #### Card filtros ####
+    #### Card gráfico ####
+    card( # Aquí el gráfico lollipop
+      goslingOutput(
+        outputId = "graficoLollipop"
+      ),
+      width = "100%"
     )
+    #### Card gráfico ####
 )
 #### UI ####
 
@@ -574,10 +574,28 @@ server <- function(input, output) {
     
     if(!(TRUE %in% info$esVarianteEstudio)) {
       info <- dplyr::bind_rows(
-        info,
+        info |> 
+          dplyr::mutate(
+            start = as.numeric(start)
+          ) |> 
+          dplyr::mutate(
+            stop = as.numeric(stop)
+          ),
         VEP_VarianteInput() |> 
           dplyr::mutate(
             Clasificacion = "Variante de estudio sin clasificación"
+          ) |> 
+          dplyr::mutate(
+            chr = (stringr::str_split_1(input, pattern = " "))[1] # El cromosoma del input
+          ) |> 
+          dplyr::mutate(
+            start = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) # La posición del input
+          ) |> 
+          dplyr::mutate(
+            start = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) + # La posición del input + el número de cosas que se encuentran en alternativa - 1
+              as.numeric(stringr::str_length(
+                (stringr::str_split_1(input, pattern = " "))[4]
+              )) - 1
           ) |> 
           dplyr::mutate(
             esVarianteEstudio = TRUE
@@ -601,22 +619,35 @@ server <- function(input, output) {
           ),
           altura = 5:0
         )
-      ) |> 
-      dplyr::mutate(
-        start = as.numeric(start)
-      ) |> 
-      dplyr::mutate(
-        stop = as.numeric(stop)
       )
     
   })
   
   output$graficoLollipop <- renderGosling({
     req(infoGosling())
+  
+  
+    data <- json_list()
+    
+    for (i in 1:nrow(infoGosling())) {
+      data[[i]] <- as.list(infoGosling()[i, ])
+    }
     # browser()
+    # Create second track ---- <- Copiado del app.R de https://gosling.js.org/?example=RULE
+    # track_2_data <- track_data(
+    #   type = "json",
+    #   values = json_list(
+    #     json_list(c = "chr2", p = 100000, v = 0.0001),
+    #     json_list(c = "chr5", p = 100000, v = 0.0004),
+    #     json_list(c = "chr10", p = 100000, v = 0.0009)
+    #   ),
+    #   chromosomeField = "c",
+    #   genomicFields = list("p")
+    # )
+    
     # Lees los datos
     track <- track_data(
-      values = jsonlite::toJSON(infoGosling()),
+      values = data,
       type = "json",
       chromosomeField = "chr",
       genomicFields = c("start", "stop")
@@ -638,10 +669,25 @@ server <- function(input, output) {
         views = list(
           compose_view(
             multi = TRUE,
-            layout = "parallel",
-            tracks = list(track_lineas)
+            layout = "linear",
+            alignment = "overlay",
+            tracks = list(track_lineas),
+            xDomain = list(
+              chromosome = infoGosling()$chr[
+                infoGosling()$esVarianteEstudio == TRUE
+              ],
+              interval = c(
+                infoGosling()$start[
+                  infoGosling()$esVarianteEstudio == TRUE
+                ] - 20,
+                infoGosling()$start[
+                  infoGosling()$esVarianteEstudio == TRUE
+                ] + 20
+              )
+            )
           )
-        )
+        ),
+        listify = FALSE
       )
     )
     
