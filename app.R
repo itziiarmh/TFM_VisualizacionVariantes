@@ -312,7 +312,7 @@ server <- function(input, output) {
   
   eSummary <- reactive({
     req(IDs_eSearch(), input$starClinVar, input$selectClasificacion)
-    
+    # browser()
     esummary <- POST(
       url = paste0(
         "http://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=clinvar&",
@@ -338,7 +338,7 @@ server <- function(input, output) {
       )
     )
     
-    bind_rows(lapply(esummary$result[IDs_eSearch()], function(variante) {
+    esummary <- bind_rows(lapply(esummary$result[IDs_eSearch()], function(variante) {
       pos <- variante$variation_set$variation_loc |> 
         as.data.frame() |> 
         dplyr::filter(
@@ -371,6 +371,16 @@ server <- function(input, output) {
       dplyr::filter(
         Clasificacion %in% input$selectClasificacion
       )
+    
+    if (nrow(esummary) == 0) {
+      showNotification(
+        "Tras filtrar, no hay variantes disponibles a mostrar además de la de estudio",
+        type = "warning"
+      )
+    }
+    
+    esummary
+    
   })
   
   VEP_VarianteInput <- reactive({
@@ -429,7 +439,11 @@ server <- function(input, output) {
   
   VEP <- reactive({
     req(eSummary())
+    # req(nrow(eSummary()) > 0) # Por si al filtrar se queda a 0
     # https://rest.ensembl.org/documentation/info/vep_hgvs_post
+    # browser()
+    
+    if(nrow(eSummary()) == 0) return(data.frame())
     
     if(!is.null(input$selectPlugin)) {
       url <- paste0(
@@ -495,53 +509,64 @@ server <- function(input, output) {
     
     data <- data.frame()
     
-    for (i in 1:nrow(VEP)) {
-      infoTranscript <- VEP$transcript_consequences[[i]] |> 
-        dplyr::filter(
-          mane == "MANE_Select"
-        )
-      
-      # Como sólo está la info de los plugin en el caso de las variantes 
-      # missense, en las otras relleno con NA para que no me de error el bucle
-      infoTranscript[
-        setdiff(
-          x = variablesSelecionadas, 
-          y = names(infoTranscript)
-        )
-      ] <- NA
-      
-      data <- rbind(
-        data,
-        cbind(
-          data.frame(
-            input = unlist(VEP$input)[i]
-          ),
-          infoTranscript |> 
-            dplyr::select(
-              all_of(variablesSelecionadas)
-            ) |> 
-            dplyr::mutate(
-              consequence_terms = sapply(
-                consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+    if(nrow(VEP) > 0) {
+      for (i in 1:nrow(VEP)) {
+        infoTranscript <- VEP$transcript_consequences[[i]] |> 
+          dplyr::filter(
+            mane == "MANE_Select"
+          )
+        
+        # Como sólo está la info de los plugin en el caso de las variantes 
+        # missense, en las otras relleno con NA para que no me de error el bucle
+        infoTranscript[
+          setdiff(
+            x = variablesSelecionadas, 
+            y = names(infoTranscript)
+          )
+        ] <- NA
+        
+        data <- rbind(
+          data,
+          cbind(
+            data.frame(
+              input = unlist(VEP$input)[i]
+            ),
+            infoTranscript |> 
+              dplyr::select(
+                all_of(variablesSelecionadas)
+              ) |> 
+              dplyr::mutate(
+                consequence_terms = sapply(
+                  consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+                )
+              ) |> 
+              dplyr::mutate_at(
+                vars(
+                  variablesSelecionadas[
+                    !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
+                  ]
+                ),
+                ~ unlist(.x)
               )
-            ) |> 
-            dplyr::mutate_at(
-              vars(
-                variablesSelecionadas[
-                  !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
-                ]
-              ),
-              ~ unlist(.x)
-            )
+          )
         )
-      )
-      
-    }
+        
+      }
+    } # Para que no haga 1:0 en el for
     
     data <- merge(
       eSummaryGen,
       data
     )
+    
+    if (nrow(data) == 0) {
+      showNotification(
+        "En esta configuración, no hay variantes con el transcrito MANE a mostrar",
+        type = "warning"
+      )
+    }
+    
+    data
     
   })
   #### APIs ####
@@ -552,58 +577,93 @@ server <- function(input, output) {
   infoGosling <- reactive({
     req(eSummary(), VEP(), VEP_VarianteInput())
     # browser()
-    info <- merge(
-      eSummary() |> 
-        dplyr::select(
-          - GoldStarN
+    
+    if(nrow(eSummary()) == 0 | nrow(VEP()) == 0) {
+      info <- data.frame()
+    } else {
+      info <- merge(
+        eSummary() |> 
+          dplyr::select(
+            - GoldStarN
+          ) |> 
+          dplyr::mutate(
+            input = Titulo |>
+              stringr::str_remove(
+                pattern = "\\(.[^)]*\\)" #?regex -> El primer paréntesis
+              ) |>
+              stringr::str_remove(
+                pattern = "\\s\\(.[^)]*\\)" # El segundo paréntesis con el espacio de delante
+              )
+          ),
+        VEP()
+      ) |> 
+        dplyr::mutate(
+          esVarianteEstudio = hgvsc == unique(VEP_VarianteInput()$hgvsc)
+        )
+    }
+    
+    if (is.null(info$esVarianteEstudio)) {
+      info <- VEP_VarianteInput() |> 
+        dplyr::mutate(
+          Clasificacion = "Variante de estudio sin clasificación"
         ) |> 
         dplyr::mutate(
-          input = Titulo |>
-            stringr::str_remove(
-              pattern = "\\(.[^)]*\\)" #?regex -> El primer paréntesis
-            ) |>
-            stringr::str_remove(
-              pattern = "\\s\\(.[^)]*\\)" # El segundo paréntesis con el espacio de delante
+          chr = (stringr::str_split_1(input, pattern = " "))[1] # El cromosoma del input
+        ) |> 
+        dplyr::mutate(
+          start = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) # La posición del input
+        ) |> 
+        dplyr::mutate(
+          stop = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) + # La posición del input + el número de cosas que se encuentran en alternativa - 1
+            as.numeric(stringr::str_length(
+              (stringr::str_split_1(input, pattern = " "))[4]
+            )) - 1
+        ) |> 
+        dplyr::mutate(
+          esVarianteEstudio = TRUE
+        )
+    } else {
+      if(!(TRUE %in% info$esVarianteEstudio)) {
+        info <- dplyr::bind_rows(
+          info |> 
+            dplyr::mutate(
+              start = as.numeric(start)
+            ) |> 
+            dplyr::mutate(
+              stop = as.numeric(stop)
+            ),
+          VEP_VarianteInput() |> 
+            dplyr::mutate(
+              Clasificacion = "Variante de estudio sin clasificación"
+            ) |> 
+            dplyr::mutate(
+              chr = (stringr::str_split_1(input, pattern = " "))[1] # El cromosoma del input
+            ) |> 
+            dplyr::mutate(
+              start = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) # La posición del input
+            ) |> 
+            dplyr::mutate(
+              stop = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) + # La posición del input + el número de cosas que se encuentran en alternativa - 1
+                as.numeric(stringr::str_length(
+                  (stringr::str_split_1(input, pattern = " "))[4]
+                )) - 1
+            ) |> 
+            dplyr::mutate(
+              esVarianteEstudio = TRUE
+            ) |> 
+            dplyr::select(
+              dplyr::any_of(names(info))
             )
-        ),
-      VEP()
-    ) |> 
-      dplyr::mutate(
-        esVarianteEstudio = hgvsc == unique(VEP_VarianteInput()$hgvsc)
-      )
-    
-    if(!(TRUE %in% info$esVarianteEstudio)) {
-      info <- dplyr::bind_rows(
-        info |> 
+        )
+      } else {
+        info <- info |> 
           dplyr::mutate(
             start = as.numeric(start)
           ) |> 
           dplyr::mutate(
             stop = as.numeric(stop)
-          ),
-        VEP_VarianteInput() |> 
-          dplyr::mutate(
-            Clasificacion = "Variante de estudio sin clasificación"
-          ) |> 
-          dplyr::mutate(
-            chr = (stringr::str_split_1(input, pattern = " "))[1] # El cromosoma del input
-          ) |> 
-          dplyr::mutate(
-            start = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) # La posición del input
-          ) |> 
-          dplyr::mutate(
-            start = as.numeric((stringr::str_split_1(input, pattern = " "))[2]) + # La posición del input + el número de cosas que se encuentran en alternativa - 1
-              as.numeric(stringr::str_length(
-                (stringr::str_split_1(input, pattern = " "))[4]
-              )) - 1
-          ) |> 
-          dplyr::mutate(
-            esVarianteEstudio = TRUE
-          ) |> 
-          dplyr::select(
-            dplyr::any_of(names(info))
           )
-      )
+      }
     }
     
     info |> 
@@ -617,7 +677,9 @@ server <- function(input, output) {
             "Pathogenic", "Likely pathogenic", "Uncertain significance",
             "Likely benign", "Benign", "Variante de estudio sin clasificación"
           ),
-          altura = 5:0
+          altura = c(seq(from = -4, to = 4, by = 2), 0)
+          # Ponemos negativos a los patogénicos y positivos a los benignos y
+          # A la de estudio si no tiene clasificación también 0
         )
       )
     
@@ -626,13 +688,12 @@ server <- function(input, output) {
   output$graficoLollipop <- renderGosling({
     req(infoGosling())
   
-  
     data <- json_list()
-    
+    browser()
     for (i in 1:nrow(infoGosling())) {
       data[[i]] <- as.list(infoGosling()[i, ])
     }
-    # browser()
+    
     # Create second track ---- <- Copiado del app.R de https://gosling.js.org/?example=RULE
     # track_2_data <- track_data(
     #   type = "json",
@@ -657,9 +718,49 @@ server <- function(input, output) {
     track_lineas <- add_single_track(
       data = track,
       mark = "bar",
+      opacity = 0.5,
       x = visual_channel_x(field = "start", type = "genomic"),
-      y = visual_channel_y(field = "altura", type = "quantitative"),
+      y = visual_channel_y(
+        field = "altura", 
+        type = "quantitative",
+        domain = c(-5, 6),
+        axis = "none"
+      ),
       color = visual_channel_color(value = "#838B8B")
+    ) 
+    
+    # Pones los puntos con las alturas:
+    track_puntos <- add_single_track(
+      data = track,
+      mark = "point",
+      x = visual_channel_x(field = "start", type = "genomic"),
+      y = visual_channel_y(
+        field = "altura", 
+        type = "quantitative",
+        domain = c(-5, 6),
+        axis = "none"
+      ),
+      color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
+        field = "Clasificacion",
+        type = "nominal",
+        domain = c(
+          "Variante patogénica", "Variante probablemente patogénica", 
+          "Variante de significado clínico desconocido",
+          "Variante probablemente benigna", "Variante benigna", 
+          "Variante de estudio sin clasificación"
+        ),
+        legend = TRUE,
+        range = c(
+          "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+        )
+      ),
+      size = visual_channel_size(
+        field = "esVarianteEstudio",
+        type = "nominal",
+        domain = c(TRUE, FALSE),
+        legend = FALSE,
+        range = c(15, 10)
+      )
     ) 
     
     gosling(
@@ -671,7 +772,7 @@ server <- function(input, output) {
             multi = TRUE,
             layout = "linear",
             alignment = "overlay",
-            tracks = list(track_lineas),
+            tracks = list(track_lineas, track_puntos),
             xDomain = list(
               chromosome = infoGosling()$chr[
                 infoGosling()$esVarianteEstudio == TRUE
@@ -679,12 +780,15 @@ server <- function(input, output) {
               interval = c(
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] - 20,
+                ] - 150, # Precalculadas +-300 pb -> Aquí 20? O cuántas
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] + 20
+                ] + 150
               )
-            )
+            ),
+            # centerRadius = 0,
+            width = 1700,
+            height = 300
           )
         ),
         listify = FALSE
