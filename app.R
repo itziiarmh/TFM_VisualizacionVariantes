@@ -689,7 +689,7 @@ server <- function(input, output) {
     req(infoGosling())
   
     data <- json_list()
-    browser()
+    # browser()
     for (i in 1:nrow(infoGosling())) {
       data[[i]] <- as.list(infoGosling()[i, ])
     }
