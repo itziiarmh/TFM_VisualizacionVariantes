@@ -60,12 +60,8 @@ ui <- page_sidebar(
           width = "100%",
           placeholder = "Formato: Cromosoma Posición ID Referencia Alternativa"
         ),
-        value_box( # Información relativa a la variante de estudio
-          title = "Información relativa a la variante de estudio",
-          value = renderText(infoValueBox())
-        ),
-        tableOutput(
-          outputId = "pruebas"
+        uiOutput( # Información relativa a la variante de estudio
+          outputId = "infoBoxVariante"
         )
       ),
       #### Card variante ####
@@ -433,6 +429,202 @@ server <- function(input, output) {
           ),
           ~ unlist(.x)
         )
+    )
+    
+  })
+  
+  output$infoBoxVariante <- renderUI({
+    req(VEP_VarianteInput(), infoGosling())
+    # browser()
+    
+    # Para saber las posibles consecuencias:
+    # https://www.ensembl.org/help/articles/calculated-consequences
+    
+    info <- infoGosling() |> 
+      dplyr::filter(
+        esVarianteEstudio == TRUE
+      ) |> 
+      merge(
+        VEP_VarianteInput() |> 
+          dplyr::select(
+            - input
+          ) # Añado la info de SpliceAI y BLOSUM62 si no estuviera
+      )
+    
+    dicClasificacion <- data.frame(
+      traduccion = c(
+        "Variante patogénica", "Variante probablemente patogénica", 
+        "Variante de significado clínico desconocido",
+        "Variante probablemente benigna", "Variante benigna",
+        "Variante de estudio sin clasificación"
+      ),
+      Clasificacion = c(
+        "Pathogenic", "Likely pathogenic", "Uncertain significance",
+        "Likely benign", "Benign",
+        "Variante de estudio sin clasificación"
+      )
+    )
+    
+    # ¿Qué es HGVS? https://www.sophiagenetics.com/resource/hgvs-nomenclature/
+    # hgvsc habla de la posición del nucleótido afectado y el cambio que se ha producido
+    # hgvsp habla de la consecuencia a nivel proteína
+    hgvsc <- info |>
+      dplyr::select(
+        hgvsc
+      ) |> 
+      dplyr::mutate(
+        hgvsc = stringr::str_remove(
+          string = hgvsc,
+          pattern = "^.*?(?=c\\.)" # Todo lo que hay delante del c.
+        )
+      ) |> 
+      dplyr::mutate(
+        posiciones = stringr::str_extract_all(
+          string = hgvsc,
+          pattern = "\\d+" # Todo lo que hay delante del c.
+        ) |> unlist()
+      ) |> 
+      dplyr::mutate(
+        expl = ifelse(
+          test = stringr::str_detect(string = hgvsc, pattern = ">"),
+          yes = paste0(
+            "Sustitución en la posición ", posiciones[1], " del nucleótido ",
+            stringr::str_extract(string = hgvsc, pattern = "([A-Za-z])(?=>)"),
+            " por el nucleótido ",
+            stringr::str_extract(string = hgvsc, pattern = "(?<=>)([A-Za-z])"),
+            "."
+          ),
+          no = ifelse(
+            test = (
+              stringr::str_detect(string = hgvsc, pattern = "del") &
+                stringr::str_detect(string = hgvsc, pattern = "ins")
+            ),
+            yes = paste0(
+              "Los nucleótidos ", 
+              stringr::str_remove(
+                string = stringr::str_remove(
+                  string = stringr::str_remove(
+                    string = stringr::str_remove(
+                      string = hgvsc, 
+                      pattern = ".*(?=del)" # Borro todo lo de delante de del
+                    ),
+                    pattern = "del" # Borro el del
+                  ),
+                  pattern = "(?<=ins).*" # Borro todo lo de delante de ins
+                ),
+                pattern = "ins" # Borro el ins 
+              ), " de la posición ", 
+              posiciones |> paste0(collapse = ":"), # Si hay dos pondrá : entre ellos
+              " se eliminan y se sustituyen por ",
+              string = stringr::str_remove(
+                string = stringr::str_remove(
+                  string = hgvsc, 
+                  pattern = ".*(?=ins)" # Borro todo lo de delante de ins
+                ),
+                pattern = "ins" # Borro el ins
+              )
+            ),
+            no = ifelse(
+              test = stringr::str_detect(string = hgvsc, pattern = "del"),
+              yes = paste0(
+                "Los nucleótidos ", 
+                stringr::str_remove(
+                  string = stringr::str_remove(
+                    string = hgvsc, 
+                    pattern = ".*(?=del)" # Borro todo lo de delante de del
+                  ),
+                  pattern = "del" # Borro el del
+                ),
+                " eliminados en la posición ",
+                posiciones |> paste0(collapse = ":"), "."
+              ),
+              no = ifelse(
+                test = stringr::str_detect(string = hgvsc, pattern = "ins"),
+                yes = paste0(
+                  "Los nucleótidos ", 
+                  stringr::str_remove(
+                    string = stringr::str_remove(
+                      string = hgvsc, 
+                      pattern = ".*(?=ins)" # Borro todo lo de delante de ins
+                    ),
+                    pattern = "ins" # Borro el ins
+                  ),
+                  " insertados en la posición ",
+                  posiciones |> paste0(collapse = ":"), "."
+                ),
+                no = paste0(
+                  "Nucleótidos de las posiciones ", 
+                  posiciones |> paste0(collapse = ":"), " duplicados."
+                )
+              )
+            )
+          )
+        )
+      ) |> 
+      dplyr::pull(
+        expl
+      )
+      
+    hgvsp <- info |>
+      dplyr::select(
+        hgvsp
+      ) |> 
+      dplyr::mutate(
+        expl = ifelse(
+          test = is.na(hgvsp),
+          yes = "Sin cambio proteico",
+          no = paste0(
+            "Cambio proteico ", 
+            stringr::str_remove(
+              string = hgvsp,
+              pattern = "^.*?(?=p\\.)" # Todo lo que hay delante del p.
+            )
+          )
+        )
+      ) |> 
+      dplyr::pull(
+        expl
+      )
+    
+    clasificacion <- dicClasificacion$traduccion[
+      dicClasificacion$Clasificacion == info$Clasificacion
+    ]
+    
+    clinVar <- ifelse(
+      test = is.na(info$GoldStar),
+      yes = "No hay revisión en ClinVar disponible",
+      no = ifelse(
+        test = info$GoldStar == "Una",
+        yes = paste0(
+          "Revisión Clinvar: ", info$GoldStar, " estrella"
+        ),
+        no = paste0(
+          "Revisión Clinvar: ", info$GoldStar, " estrellas"
+        )
+      )
+    )
+    
+    value_box(
+      title = "Información sobre la variante de estudio",
+      p(
+        paste0(
+          "Gen ", info$gene_symbol, " - ", info$chr, ":", info$start
+        )
+      ),
+      p(clasificacion),
+      p(hgvsc),
+      p(hgvsp),
+      p(
+        paste0(
+          "Consecuencia: ", info$consequence_terms, 
+          " - Impacto: ", info$impact
+        )
+      ),
+      p(clinVar)
+      # value = paste0(
+      #   clasificacion, "\n", hgvsc, "\n", hgvsp, "\n", clinVar
+      # )
+      
     )
     
   })
