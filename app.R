@@ -307,7 +307,10 @@ server <- function(input, output) {
   })
   
   eSummary <- reactive({
-    req(IDs_eSearch(), input$starClinVar, input$selectClasificacion)
+    req(
+      IDs_eSearch(), input$starClinVar, 
+      input$selectClasificacion, VEP_VarianteInput()
+    )
     # browser()
     esummary <- POST(
       url = paste0(
@@ -322,7 +325,7 @@ server <- function(input, output) {
     
     dicc_RS_GS <- data.frame(
       GoldStar = c(
-        "Cuatro", "Tres", "Dos", "Una", "Una", "Ninguna", "Ninguna", "Ninguna"
+        "Cuatro", "Tres", "Dos", "Una", "Una", "Cero", "Cero", "Cero"
       ),
       GoldStarN = c(4, 3, 2, 1, 1, 0, 0, 0),
       ReviewStatus = c(
@@ -360,12 +363,6 @@ server <- function(input, output) {
     })) |> 
       merge(
         dicc_RS_GS
-      ) |> 
-      dplyr::filter(
-        GoldStarN %in% input$starClinVar
-      ) |> 
-      dplyr::filter(
-        Clasificacion %in% input$selectClasificacion
       )
     
     if (nrow(esummary) == 0) {
@@ -374,8 +371,35 @@ server <- function(input, output) {
         type = "warning"
       )
     }
-    
-    esummary
+    # browser()
+    rbind( # Esto lo hago para que los filtros no afecten nunca a la variante de estudio
+      esummary |> 
+        dplyr::filter(
+          GoldStarN %in% input$starClinVar
+        ) |> 
+        dplyr::filter(
+          Clasificacion %in% input$selectClasificacion
+        ),
+      esummary |> 
+        dplyr::filter(
+          stringr::str_detect(
+            string = Titulo,
+            pattern = stringr::str_remove(
+              string = VEP_VarianteInput()$hgvsc,
+              pattern = "^.*?(?=c\\.)" # Todo lo que hay delante de c.
+            )
+          )
+        ) |> 
+        dplyr::filter(
+          stringr::str_detect(
+            string = Titulo,
+            pattern = stringr::str_remove(
+              string = VEP_VarianteInput()$hgvsp,
+              pattern = "^.*?(?=p\\.)" # Todo lo que hay delante de p.
+            )
+          )
+        )
+    ) |> unique()
     
   })
   
@@ -435,7 +459,7 @@ server <- function(input, output) {
   
   output$infoBoxVariante <- renderUI({
     req(VEP_VarianteInput(), infoGosling())
-    # browser()
+    browser()
     
     # Para saber las posibles consecuencias:
     # https://www.ensembl.org/help/articles/calculated-consequences
@@ -444,11 +468,17 @@ server <- function(input, output) {
       dplyr::filter(
         esVarianteEstudio == TRUE
       ) |> 
-      merge(
+      dplyr::select( # Para no coger los plugin si estuvieran
+        Clasificacion, input, ReviewStatus, ID, Titulo, chr, start, stop, 
+        molecularConsequence, GoldStar, gene_symbol, amino_acids, 
+        protein_start, consequence_terms, impact, hgvsp, hgvsc, 
+        esVarianteEstudio, altura, traduccion
+      ) |> 
+      merge( # Añado la info de SpliceAI y BLOSUM62
         VEP_VarianteInput() |> 
           dplyr::select(
             - input
-          ) # Añado la info de SpliceAI y BLOSUM62 si no estuviera
+          )
       )
     
     dicClasificacion <- data.frame(
@@ -481,7 +511,7 @@ server <- function(input, output) {
       dplyr::mutate(
         posiciones = stringr::str_extract_all(
           string = hgvsc,
-          pattern = "\\d+" # Todo lo que hay delante del c.
+          pattern = "\\d+" # Todos los números hay delante del c.
         ) |> unlist()
       ) |> 
       dplyr::mutate(
@@ -716,32 +746,74 @@ server <- function(input, output) {
             y = names(infoTranscript)
           )
         ] <- NA
-        
-        data <- rbind(
-          data,
-          cbind(
-            data.frame(
-              input = unlist(VEP$input)[i]
-            ),
-            infoTranscript |> 
-              dplyr::select(
-                all_of(variablesSelecionadas)
-              ) |> 
-              dplyr::mutate(
-                consequence_terms = sapply(
-                  consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+        # browser()
+        if("spliceai" %in% variablesSelecionadas) {
+          data <- rbind(
+            data,
+            cbind(
+              data.frame(
+                input = unlist(VEP$input)[i]
+              ),
+              infoTranscript |> 
+                dplyr::select(
+                  all_of(variablesSelecionadas)
+                ) |> 
+                dplyr::mutate(
+                  consequence_terms = sapply(
+                    consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+                  )
+                ) |> 
+                dplyr::mutate(
+                  spliceai = paste0(
+                    as.vector(
+                      rbind(
+                        paste0(names(infoTranscript$spliceai), ":"), 
+                        paste0(
+                          unlist(infoTranscript$spliceai, use.names = FALSE), 
+                          ";"
+                        )
+                      )
+                    ), # Para que se intercalen: https://stackoverflow.com/questions/50516915/interlacing-two-vectors
+                    collapse = " "
+                  )
+                ) |> 
+                dplyr::mutate_at(
+                  vars(
+                    variablesSelecionadas[
+                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
+                    ]
+                  ),
+                  ~ unlist(.x)
                 )
-              ) |> 
-              dplyr::mutate_at(
-                vars(
-                  variablesSelecionadas[
-                    !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
-                  ]
-                ),
-                ~ unlist(.x)
-              )
+            )
           )
-        )
+        } else {
+          data <- rbind(
+            data,
+            cbind(
+              data.frame(
+                input = unlist(VEP$input)[i]
+              ),
+              infoTranscript |> 
+                dplyr::select(
+                  all_of(variablesSelecionadas)
+                ) |> 
+                dplyr::mutate(
+                  consequence_terms = sapply(
+                    consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+                  )
+                ) |> 
+                dplyr::mutate_at(
+                  vars(
+                    variablesSelecionadas[
+                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
+                    ]
+                  ),
+                  ~ unlist(.x)
+                )
+            )
+          )
+        }
         
       }
     } # Para que no haga 1:0 en el for
@@ -857,10 +929,13 @@ server <- function(input, output) {
           )
       }
     }
-    
+    browser()
     info |> 
       dplyr::mutate(
         chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
+      ) |> 
+      dplyr::mutate(
+        esVarianteEstudio = as.character(esVarianteEstudio)
       ) |> 
       merge(
         # Para asignar una altura según la clasificación
@@ -869,9 +944,16 @@ server <- function(input, output) {
             "Pathogenic", "Likely pathogenic", "Uncertain significance",
             "Likely benign", "Benign", "Variante de estudio sin clasificación"
           ),
-          altura = c(seq(from = -4, to = 4, by = 2), 0)
+          altura = c(seq(from = -4, to = 4, by = 2), 0),
           # Ponemos negativos a los patogénicos y positivos a los benignos y
           # A la de estudio si no tiene clasificación también 0
+          traduccion = c(
+            "Variante patogénica", "Variante probablemente patogénica", 
+            "Variante de significado clínico desconocido",
+            "Variante probablemente benigna", "Variante benigna", 
+            "Variante de estudio sin clasificación"
+          )
+          # Podemos la traducción tb para verla en la leyenda del lollipop
         )
       )
     
@@ -879,7 +961,7 @@ server <- function(input, output) {
   
   output$graficoLollipop <- renderGosling({
     req(infoGosling())
-  
+
     data <- json_list()
     # browser()
     for (i in 1:nrow(infoGosling())) {
@@ -933,7 +1015,7 @@ server <- function(input, output) {
         axis = "none"
       ),
       color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-        field = "Clasificacion",
+        field = "traduccion",
         type = "nominal",
         domain = c(
           "Variante patogénica", "Variante probablemente patogénica", 
@@ -949,7 +1031,7 @@ server <- function(input, output) {
       size = visual_channel_size(
         field = "esVarianteEstudio",
         type = "nominal",
-        domain = c(TRUE, FALSE),
+        domain = c("TRUE", "FALSE"),
         legend = FALSE,
         range = c(15, 10)
       )
@@ -972,10 +1054,10 @@ server <- function(input, output) {
               interval = c(
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] - 150, # Precalculadas +-300 pb -> Aquí 20? O cuántas
+                ] - 75, # Precalculadas +-300 pb -> Aquí 20? O cuántas
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] + 150
+                ] + 75
               )
             ),
             # centerRadius = 0,
