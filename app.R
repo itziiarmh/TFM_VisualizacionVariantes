@@ -385,7 +385,7 @@ server <- function(input, output) {
           stringr::str_detect(
             string = Titulo,
             pattern = stringr::str_remove(
-              string = VEP_VarianteInput()$hgvsc,
+              string = unique(VEP_VarianteInput()$hgvsc),
               pattern = "^.*?(?=c\\.)" # Todo lo que hay delante de c.
             )
           )
@@ -394,7 +394,7 @@ server <- function(input, output) {
           stringr::str_detect(
             string = Titulo,
             pattern = stringr::str_remove(
-              string = VEP_VarianteInput()$hgvsp,
+              string = unique(VEP_VarianteInput()$hgvsp),
               pattern = "^.*?(?=p\\.)" # Todo lo que hay delante de p.
             )
           )
@@ -459,7 +459,7 @@ server <- function(input, output) {
   
   output$infoBoxVariante <- renderUI({
     req(VEP_VarianteInput(), infoGosling())
-    browser()
+    # browser()
     
     # Para saber las posibles consecuencias:
     # https://www.ensembl.org/help/articles/calculated-consequences
@@ -626,13 +626,46 @@ server <- function(input, output) {
       no = ifelse(
         test = info$GoldStar == "Una",
         yes = paste0(
-          "Revisión Clinvar: ", info$GoldStar, " estrella"
+          "Revisión ClinVar: ", info$GoldStar, " estrella"
         ),
         no = paste0(
-          "Revisión Clinvar: ", info$GoldStar, " estrellas"
+          "Revisión ClinVar: ", info$GoldStar, " estrellas"
         )
       )
     )
+    
+    # SpliceAI: https://github.com/Ensembl/VEP_plugins/blob/release/116/SpliceAI.pm
+    # browser()
+    
+    spliceAI <- paste0(
+      "Delta score: ",
+      info$spliceai |> 
+        dplyr::select(
+          DS_AG, DS_AL, DS_DG, DS_DL
+        ) |> unlist() |> max()
+    )
+    # Delta score of a variant, defined as the maximum of (DS_AG, DS_AL, DS_DG, DS_DL), 
+    # ranges from 0 to 1 and can be interpreted as the probability of the variant being 
+    # splice-altering.
+    # Explicación de cada delta score: https://folklore.helena.bio/docs/predictors/spliceai
+    
+    # Explicación BLOSUM62: https://bio.libretexts.org/Bookshelves/Cell_and_Molecular_Biology/Investigations_in_Molecular_Cell_Biology_(O'Connor)/09%3A_Protein_Conservation/9.05%3A_BLOSUM62_scoring_matrix_for_amino_acid_substitutions
+    # Tb https://github.com/Ensembl/VEP_plugins/blob/release/116/Blosum62.pm
+    blosum <- info |> 
+      dplyr::select(
+        blosum62
+      ) |> 
+      dplyr::mutate(
+        expl = ifelse(
+          test = is.na(blosum62),
+          yes = "No aplica calcular la puntación de BLOSUM62",
+          no = paste0("Puntuación BLOSUM62: ", info$blosum62)
+        )
+      ) |> 
+      dplyr::pull(
+        expl
+      )
+    
     
     value_box(
       title = "Información sobre la variante de estudio",
@@ -650,7 +683,8 @@ server <- function(input, output) {
           " - Impacto: ", info$impact
         )
       ),
-      p(clinVar)
+      p(clinVar),
+      p(paste0(spliceAI, " - ", blosum))
       # value = paste0(
       #   clasificacion, "\n", hgvsc, "\n", hgvsp, "\n", clinVar
       # )
@@ -780,7 +814,7 @@ server <- function(input, output) {
                 dplyr::mutate_at(
                   vars(
                     variablesSelecionadas[
-                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
+                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms", "blosum62"))
                     ]
                   ),
                   ~ unlist(.x)
@@ -806,15 +840,25 @@ server <- function(input, output) {
                 dplyr::mutate_at(
                   vars(
                     variablesSelecionadas[
-                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms"))
+                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms", "blosum62"))
                     ]
                   ),
                   ~ unlist(.x)
                 )
             )
           )
+          
         }
         
+      }
+      if ("blosum62" %in% names(data)) {
+        data <- data |> 
+          dplyr::mutate(
+            blosum62 = purrr::map_dbl( # esto es porque había listas de NULL y si hacía unlist() se rompe porque elimina esas listas de NULL
+              blosum62,
+              ~ if (is.null(.x)) NA_real_ else as.numeric(.x)
+            )
+          )
       }
     } # Para que no haga 1:0 en el for
     
@@ -915,6 +959,20 @@ server <- function(input, output) {
             dplyr::mutate(
               esVarianteEstudio = TRUE
             ) |> 
+            dplyr::mutate(
+              spliceai = paste0(
+                as.vector(
+                  rbind(
+                    paste0(names(spliceai), ":"), 
+                    paste0(
+                      unlist(spliceai, use.names = FALSE), 
+                      ";"
+                    )
+                  )
+                ), # Para que se intercalen: https://stackoverflow.com/questions/50516915/interlacing-two-vectors
+                collapse = " "
+              )
+            ) |> 
             dplyr::select(
               dplyr::any_of(names(info))
             )
@@ -929,7 +987,27 @@ server <- function(input, output) {
           )
       }
     }
-    browser()
+    # browser()
+    
+    # # Para asignar una altura según la clasificación
+    # alturasClas <- c(
+    #   "Pathogenic" = -4,
+    #   "Likely pathogenic" = -2,
+    #   "Uncertain significance" = 0,
+    #   "Likely benign" = 2,
+    #   "Benign" = 4,
+    #   "Variante de estudio sin clasificación" = 0
+    # )
+    # 
+    # traduccionesClas <- c(
+    #   "Pathogenic" = "Variante patogénica",
+    #   "Likely pathogenic" = "Variante probablemente patogénica",
+    #   "Uncertain significance" = "Variante de significado clínico desconocido",
+    #   "Likely benign" = "Variante probablemente benigna",
+    #   "Benign" = "Variante benigna",
+    #   "Variante de estudio sin clasificación" = "Variante de estudio sin clasificación"
+    # )
+    
     info |> 
       dplyr::mutate(
         chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
@@ -948,24 +1026,111 @@ server <- function(input, output) {
           # Ponemos negativos a los patogénicos y positivos a los benignos y
           # A la de estudio si no tiene clasificación también 0
           traduccion = c(
-            "Variante patogénica", "Variante probablemente patogénica", 
+            "Variante patogénica", "Variante probablemente patogénica",
             "Variante de significado clínico desconocido",
-            "Variante probablemente benigna", "Variante benigna", 
+            "Variante probablemente benigna", "Variante benigna",
             "Variante de estudio sin clasificación"
           )
           # Podemos la traducción tb para verla en la leyenda del lollipop
         )
       )
+      # dplyr::mutate( # Si comparte dos clasificaciones, hago la media de las alturas
+      #   altura = sapply(
+      #     stringr::str_split_1(string = Clasificacion, pattern = "/"), 
+      #     function(x) {
+      #       mean(alturasClas[x])
+      #     }
+      #   )
+      # ) |> 
+      #   dplyr::mutate(# ESTO NO ESTÁ ACABADO, AHORA MISMO NO FUNCIONA!!!
+      #     traduccion = sapply(
+      #       stringr::str_split_1(string = Clasificacion, pattern = "/"),
+      #       function(x) {
+      #         stringr::str_s
+      #       }
+      #     ) |> 
+      #       paste0(collapse = "/")
+      #   )
     
   })
   
   output$graficoLollipop <- renderGosling({
     req(infoGosling())
+    # browser()
+    infoMod <- infoGosling() |> 
+      dplyr::mutate(
+        hgvsp = ifelse(
+          test = is.na(hgvsp),
+          yes = "Sin cambios",
+          no = stringr::str_remove(
+            string = hgvsp,
+            pattern = "^.*?(?=p\\.)" # Todo lo que hay delante del p.
+          )
+        )
+      ) |> 
+      dplyr::mutate(
+        GoldStar = ifelse(
+          test = is.na(GoldStar),
+          yes = "No hay revisión disponible",
+          no = GoldStar
+        )
+      )
+    
+    if ("spliceai" %in% names(infoMod)) {
+      for (i in 1:nrow(infoMod)) {
+        infoMod$deltaScore[i] <- ifelse(
+          test = is.na(
+            max(
+              as.numeric(
+                (infoMod$spliceai[i] |>
+                   stringr::str_split_1(
+                     pattern = "; "
+                   ) |> 
+                   stringr::str_sort()
+                )[5:8] |> 
+                  stringr::str_extract_all(
+                    pattern = "\\b0(\\.\\d+)?\\b|\\b1(\\.0+)?\\b"
+                  ) |> 
+                  unlist()
+              )
+            )
+          ),
+          yes = "-",
+          no = as.character(
+            max(
+              as.numeric(
+                (infoMod$spliceai[i] |>
+                   stringr::str_split_1(
+                     pattern = "; "
+                   ) |> 
+                   stringr::str_sort()
+                )[5:8] |> 
+                  stringr::str_extract_all(
+                    pattern = "\\b0(\\.\\d+)?\\b|\\b1(\\.0+)?\\b"
+                  ) |> 
+                  unlist()
+              )
+            )
+          )
+        )
+      }
+    }
+    
+    if ("blosum62" %in% names(infoMod)) {
+      infoMod <- infoMod |> 
+        dplyr::mutate(
+          blosumChar = ifelse(
+            test = is.na(blosum62),
+            yes = "No aplica",
+            no = as.character(blosum62)
+          )
+        )
+    }
 
     data <- json_list()
     # browser()
-    for (i in 1:nrow(infoGosling())) {
-      data[[i]] <- as.list(infoGosling()[i, ])
+    for (i in 1:nrow(infoMod)) {
+      data[[i]] <- as.list(infoMod[i, ])
     }
     
     # Create second track ---- <- Copiado del app.R de https://gosling.js.org/?example=RULE
@@ -1002,40 +1167,309 @@ server <- function(input, output) {
       ),
       color = visual_channel_color(value = "#838B8B")
     ) 
+    # browser()
     
-    # Pones los puntos con las alturas:
-    track_puntos <- add_single_track(
-      data = track,
-      mark = "point",
-      x = visual_channel_x(field = "start", type = "genomic"),
-      y = visual_channel_y(
-        field = "altura", 
-        type = "quantitative",
-        domain = c(-5, 6),
-        axis = "none"
-      ),
-      color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-        field = "traduccion",
-        type = "nominal",
-        domain = c(
-          "Variante patogénica", "Variante probablemente patogénica", 
-          "Variante de significado clínico desconocido",
-          "Variante probablemente benigna", "Variante benigna", 
-          "Variante de estudio sin clasificación"
-        ),
-        legend = TRUE,
-        range = c(
-          "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+    if ("deltaScore" %in% names(infoMod)) {
+      if ("blosumChar" %in% names(infoMod)) {
+        # Pones los puntos con las alturas:
+        track_puntos <- add_single_track(
+          data = track,
+          mark = "point",
+          x = visual_channel_x(field = "start", type = "genomic"),
+          y = visual_channel_y(
+            field = "altura", 
+            type = "quantitative",
+            domain = c(-5, 6),
+            axis = "none"
+          ),
+          color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
+            field = "traduccion",
+            type = "nominal",
+            domain = c(
+              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante de significado clínico desconocido",
+              "Variante probablemente benigna", "Variante benigna", 
+              "Variante de estudio sin clasificación"
+            ),
+            legend = TRUE,
+            range = c(
+              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+            )
+          ),
+          size = visual_channel_size(
+            field = "esVarianteEstudio",
+            type = "nominal",
+            domain = c("TRUE", "FALSE"),
+            legend = FALSE,
+            range = c(15, 10)
+          ),
+          tooltip = visual_channel_tooltips(
+            visual_channel_tooltip(
+              field = "input",
+              type = "nominal",
+              alt = "Variante"
+            ),
+            visual_channel_tooltip(
+              field = "traduccion",
+              type = "nominal",
+              alt = "Clasificación"
+            ),
+            visual_channel_tooltip(
+              field = "hgvsp",
+              type = "nominal",
+              alt = "Cambio proteico"
+            ),
+            visual_channel_tooltip(
+              field = "GoldStar",
+              type = "nominal",
+              alt = "Nº estrellas ClinVar"
+            ),
+            visual_channel_tooltip(
+              field = "consequence_terms",
+              type = "nominal",
+              alt = "Consecuencia"
+            ),
+            visual_channel_tooltip(
+              field = "deltaScore",
+              type = "nominal",
+              alt = "Delta Score"
+            ),
+            visual_channel_tooltip(
+              field = "blosumChar",
+              type = "nominal",
+              alt = "Puntuación BLOSUM62"
+            )
+          )
+          # opacity = visual_channel_opacity(
+          #   field = "GoldStar",
+          #   type = "nominal",
+          #   domain = c(
+          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
+          #   ),
+          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
+          # )
         )
-      ),
-      size = visual_channel_size(
-        field = "esVarianteEstudio",
-        type = "nominal",
-        domain = c("TRUE", "FALSE"),
-        legend = FALSE,
-        range = c(15, 10)
-      )
-    ) 
+      } else {
+        # Pones los puntos con las alturas:
+        track_puntos <- add_single_track(
+          data = track,
+          mark = "point",
+          x = visual_channel_x(field = "start", type = "genomic"),
+          y = visual_channel_y(
+            field = "altura", 
+            type = "quantitative",
+            domain = c(-5, 6),
+            axis = "none"
+          ),
+          color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
+            field = "traduccion",
+            type = "nominal",
+            domain = c(
+              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante de significado clínico desconocido",
+              "Variante probablemente benigna", "Variante benigna", 
+              "Variante de estudio sin clasificación"
+            ),
+            legend = TRUE,
+            range = c(
+              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+            )
+          ),
+          size = visual_channel_size(
+            field = "esVarianteEstudio",
+            type = "nominal",
+            domain = c("TRUE", "FALSE"),
+            legend = FALSE,
+            range = c(15, 10)
+          ),
+          tooltip = visual_channel_tooltips(
+            visual_channel_tooltip(
+              field = "input",
+              type = "nominal",
+              alt = "Variante"
+            ),
+            visual_channel_tooltip(
+              field = "traduccion",
+              type = "nominal",
+              alt = "Clasificación"
+            ),
+            visual_channel_tooltip(
+              field = "hgvsp",
+              type = "nominal",
+              alt = "Cambio proteico"
+            ),
+            visual_channel_tooltip(
+              field = "GoldStar",
+              type = "nominal",
+              alt = "Nº estrellas ClinVar"
+            ),
+            visual_channel_tooltip(
+              field = "consequence_terms",
+              type = "nominal",
+              alt = "Consecuencia"
+            ),
+            visual_channel_tooltip(
+              field = "deltaScore",
+              type = "nominal",
+              alt = "Delta Score"
+            )
+          )
+          # opacity = visual_channel_opacity(
+          #   field = "GoldStar",
+          #   type = "nominal",
+          #   domain = c(
+          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
+          #   ),
+          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
+          # )
+        )
+      }
+    } else {
+      if ("blosumChar" %in% names(infoMod)) {
+        # Pones los puntos con las alturas:
+        track_puntos <- add_single_track(
+          data = track,
+          mark = "point",
+          x = visual_channel_x(field = "start", type = "genomic"),
+          y = visual_channel_y(
+            field = "altura", 
+            type = "quantitative",
+            domain = c(-5, 6),
+            axis = "none"
+          ),
+          color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
+            field = "traduccion",
+            type = "nominal",
+            domain = c(
+              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante de significado clínico desconocido",
+              "Variante probablemente benigna", "Variante benigna", 
+              "Variante de estudio sin clasificación"
+            ),
+            legend = TRUE,
+            range = c(
+              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+            )
+          ),
+          size = visual_channel_size(
+            field = "esVarianteEstudio",
+            type = "nominal",
+            domain = c("TRUE", "FALSE"),
+            legend = FALSE,
+            range = c(15, 10)
+          ),
+          tooltip = visual_channel_tooltips(
+            visual_channel_tooltip(
+              field = "input",
+              type = "nominal",
+              alt = "Variante"
+            ),
+            visual_channel_tooltip(
+              field = "traduccion",
+              type = "nominal",
+              alt = "Clasificación"
+            ),
+            visual_channel_tooltip(
+              field = "hgvsp",
+              type = "nominal",
+              alt = "Cambio proteico"
+            ),
+            visual_channel_tooltip(
+              field = "GoldStar",
+              type = "nominal",
+              alt = "Nº estrellas ClinVar"
+            ),
+            visual_channel_tooltip(
+              field = "consequence_terms",
+              type = "nominal",
+              alt = "Consecuencia"
+            ),
+            visual_channel_tooltip(
+              field = "blosumChar",
+              type = "nominal",
+              alt = "Puntuación BLOSUM62"
+            )
+          )
+          # opacity = visual_channel_opacity(
+          #   field = "GoldStar",
+          #   type = "nominal",
+          #   domain = c(
+          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
+          #   ),
+          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
+          # )
+        )
+      } else {
+        # Pones los puntos con las alturas:
+        track_puntos <- add_single_track(
+          data = track,
+          mark = "point",
+          x = visual_channel_x(field = "start", type = "genomic"),
+          y = visual_channel_y(
+            field = "altura", 
+            type = "quantitative",
+            domain = c(-5, 6),
+            axis = "none"
+          ),
+          color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
+            field = "traduccion",
+            type = "nominal",
+            domain = c(
+              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante de significado clínico desconocido",
+              "Variante probablemente benigna", "Variante benigna", 
+              "Variante de estudio sin clasificación"
+            ),
+            legend = TRUE,
+            range = c(
+              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+            )
+          ),
+          size = visual_channel_size(
+            field = "esVarianteEstudio",
+            type = "nominal",
+            domain = c("TRUE", "FALSE"),
+            legend = FALSE,
+            range = c(15, 10)
+          ),
+          tooltip = visual_channel_tooltips(
+            visual_channel_tooltip(
+              field = "input",
+              type = "nominal",
+              alt = "Variante"
+            ),
+            visual_channel_tooltip(
+              field = "traduccion",
+              type = "nominal",
+              alt = "Clasificación"
+            ),
+            visual_channel_tooltip(
+              field = "hgvsp",
+              type = "nominal",
+              alt = "Cambio proteico"
+            ),
+            visual_channel_tooltip(
+              field = "GoldStar",
+              type = "nominal",
+              alt = "Nº estrellas ClinVar"
+            ),
+            visual_channel_tooltip(
+              field = "consequence_terms",
+              type = "nominal",
+              alt = "Consecuencia"
+            )
+          )
+          # opacity = visual_channel_opacity(
+          #   field = "GoldStar",
+          #   type = "nominal",
+          #   domain = c(
+          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
+          #   ),
+          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
+          # )
+        )
+      }
+    }
     
     gosling(
       component_id = "lollipop",
