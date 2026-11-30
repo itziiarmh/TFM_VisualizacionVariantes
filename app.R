@@ -2,14 +2,13 @@
 library(shiny)
 library(httr)
 library(jsonlite)
-library(xml2)
 library(VariantAnnotation)
 library(shiny.gosling)
 library(dplyr)
 library(bslib)
 library(shinyWidgets)
 library(shinyvalidate)
-library(BSgenome.Hsapiens.UCSC.hg38)
+library(grantham)
 #### Librerías ####
 
 #### Definición de los visuales en JavaScript ####
@@ -167,7 +166,7 @@ ui <- page_sidebar(
             inputId = "selectPlugin",
             label = "Incluir anotaciones mediante el plugin de VEP:",
             choiceNames = c("Splice AI", "BLOSUM62"),
-            choiceValues = c("SpliceAI=2", "Blosum62=1"),
+            choiceValues = c("SpliceAI", "Blosum62"),
             shape = "round",
             fill = TRUE,
             status = "success",
@@ -270,53 +269,67 @@ server <- function(input, output) {
   )
   #### Zona sidebar ####
   
-  # # Hay que verificar que el la variante de input tiene sentido:
-  # iv <- InputValidator$new()
-  # 
-  # # Reglas de validación
-  # # Campo obligatorio:
-  # iv$add_rule("varianteEstudio", sv_required(message = "Campo obligarorio"))
-  # 
-  # # Que sean 5 elementos
-  # iv$add_rule("varianteEstudio", function(value) {
-  #   if (length(stringr::str_split_1(
-  #     string = input$varianteEstudio,
-  #     pattern = " "
-  #   )) != 5) {
-  #     "El formato en el que ha sido introducida la variante no es válido"
-  #   }
-  # })
-  # # Lo de function lo he cogido de https://rstudio.github.io/shinyvalidate/articles/shinyvalidate.html
-  # 
-  # # Que existe en el genoma, para tener la referencia se usa el paquete BSgenome.Hsapiens.UCSC.hg38
-  # iv$add_rule("varianteEstudio", function(value) {
-  # 
-  #   genoma <- seqinfo(BSgenome.Hsapiens.UCSC.hg38)
-  # 
-  #   chr <- paste0(
-  #     "chr",
-  #     stringr::str_split_1(
-  #       string = input$varianteEstudio,
-  #       pattern = " "
-  #     )[1]
-  #   )
-  #   pos <- stringr::str_split_1(
-  #     string = input$varianteEstudio,
-  #     pattern = " "
-  #   )[2]
-  # 
-  #   if (!(chr %in% seqnames(genoma))) {
-  #     "El cromosoma introducido no existe en el genoma de referencia (hg38)"
-  #   } else {
-  #     if (pos < 1 | pos > seqlengths(genoma)[chr]) {
-  #       "La posición introducida no existe en el rango del cromosoma seleccionado"
-  #     }
-  #   }
-  # })
-  # 
-  # # Que se muestren los avisos en tiempo real:
-  # iv$enable()
-  # 
+  # Hay que verificar que el la variante de input tiene sentido:
+  iv <- InputValidator$new()
+
+  # Reglas de validación
+  # Campo obligatorio:
+  iv$add_rule("varianteEstudio", sv_required(message = "Campo obligatorio"))
+
+  # Que sean 5 elementos
+  iv$add_rule("varianteEstudio", function(value) {
+    if (length(stringr::str_split_1(
+      string = input$varianteEstudio,
+      pattern = " "
+    )) != 5) {
+      "El formato en el que ha sido introducida la variante no es válido"
+    }
+  })
+  # Lo de function lo he cogido de https://rstudio.github.io/shinyvalidate/articles/shinyvalidate.html
+
+  # Que existe en el genoma, para tener la referencia se usa una API a VEP
+  iv$add_rule("varianteEstudio", function(value) {
+
+    chr <- paste0(
+      "chr",
+      stringr::str_split_1(
+        string = input$varianteEstudio,
+        pattern = " "
+      )[1]
+    )
+    pos <- stringr::str_split_1(
+      string = input$varianteEstudio,
+      pattern = " "
+    )[2]
+    
+    ref <- stringr::str_split_1(
+      string = input$varianteEstudio,
+      pattern = " "
+    )[4]
+
+    refAPI <- httr::content(
+      httr::GET(
+        paste0(
+          "https://rest.ensembl.org/sequence/region/human/",
+          chr, ":", pos, "..", pos, ":1?content-type=text/plain"
+        )
+      ), 
+      as = "text", 
+      encoding = "UTF-8"
+    )
+
+    if (stringr::str_detect(string = refAPI, pattern = "error")) {
+      "El cromosoma o la posición introducida no son congruentes con el genoma de referencia"
+    } else {
+      if (ref != refAPI) {
+        "La posición introducida no corresponde con el aminoácido de referencia"
+      }
+    }
+  })
+
+  # Que se muestren los avisos en tiempo real:
+  iv$enable()
+
   # # Para que sea NULL si no es válida porque rompe el renderizado el FALSE:
   # varianteValida <- reactiveVal("")
   # 
@@ -360,9 +373,9 @@ server <- function(input, output) {
   })
   
   eSummary <- reactive({
-    req(
-      IDs_eSearch(), input$starClinVar, 
-      input$selectClasificacion, VEP_VarianteInput()
+    req(IDs_eSearch()
+      #   , input$starClinVar, 
+      # input$selectClasificacion, VEP_VarianteInput()
     )
     # browser()
     esummary <- POST(
@@ -424,35 +437,37 @@ server <- function(input, output) {
         type = "warning"
       )
     }
-    # browser()
-    rbind( # Esto lo hago para que los filtros no afecten nunca a la variante de estudio
-      esummary |> 
-        dplyr::filter(
-          GoldStarN %in% input$starClinVar
-        ) |> 
-        dplyr::filter(
-          Clasificacion %in% input$selectClasificacion
-        ),
-      esummary |> 
-        dplyr::filter(
-          stringr::str_detect(
-            string = Titulo,
-            pattern = stringr::str_remove(
-              string = unique(VEP_VarianteInput()$hgvsc),
-              pattern = "^.*?(?=c\\.)" # Todo lo que hay delante de c.
-            )
-          )
-        ) |> 
-        dplyr::filter(
-          stringr::str_detect(
-            string = Titulo,
-            pattern = stringr::str_remove(
-              string = unique(VEP_VarianteInput()$hgvsp),
-              pattern = "^.*?(?=p\\.)" # Todo lo que hay delante de p.
-            )
-          )
-        )
-    ) |> unique()
+    
+    esummary
+    # # browser()
+    # rbind( # Esto lo hago para que los filtros no afecten nunca a la variante de estudio
+    #   esummary |> 
+    #     dplyr::filter(
+    #       GoldStarN %in% input$starClinVar
+    #     ) |> 
+    #     dplyr::filter(
+    #       Clasificacion %in% input$selectClasificacion
+    #     ),
+    #   esummary |> 
+    #     dplyr::filter(
+    #       stringr::str_detect(
+    #         string = Titulo,
+    #         pattern = stringr::str_remove(
+    #           string = unique(VEP_VarianteInput()$hgvsc),
+    #           pattern = "^.*?(?=c\\.)" # Todo lo que hay delante de c.
+    #         )
+    #       )
+    #     ) |> 
+    #     dplyr::filter(
+    #       stringr::str_detect(
+    #         string = Titulo,
+    #         pattern = stringr::str_remove(
+    #           string = unique(VEP_VarianteInput()$hgvsp),
+    #           pattern = "^.*?(?=p\\.)" # Todo lo que hay delante de p.
+    #         )
+    #       )
+    #     )
+    # ) |> unique()
     
   })
   
@@ -754,26 +769,15 @@ server <- function(input, output) {
     
     if(nrow(eSummary()) == 0) return(data.frame())
     
-    if(!is.null(input$selectPlugin)) {
-      url <- paste0(
-        "https://rest.ensembl.org/vep/human/hgvs?hgvs=1&mane=1&",
-        paste0(input$selectPlugin, collapse = "&")
-      )
-      
-      variablesSelecionadas <- c(
-        "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
-        "impact", "hgvsp", "hgvsc", 
-        stringr::str_sub(input$selectPlugin, end = -3) |> tolower()
-      )
-      
-    } else {
-      url <- "https://rest.ensembl.org/vep/human/hgvs?hgvs=1&mane=1"
-      
-      variablesSelecionadas <- c(
-        "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
-        "impact", "hgvsp", "hgvsc"
-      )
-    }
+    url <- paste0(
+      "https://rest.ensembl.org/vep/human/hgvs?hgvs=1&mane=1",
+      "&SpliceAI=2&Blosum62=1"
+    )
+    
+    variablesSelecionadas <- c(
+      "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
+      "impact", "hgvsp", "hgvsc", "spliceai", "blosum62"
+    )
     
     eSummaryTitulo <- eSummary()$Titulo |>
       stringr::str_remove(
@@ -834,85 +838,54 @@ server <- function(input, output) {
           )
         ] <- NA
         # browser()
-        if("spliceai" %in% variablesSelecionadas) {
-          data <- rbind(
-            data,
-            cbind(
-              data.frame(
-                input = unlist(VEP$input)[i]
-              ),
-              infoTranscript |> 
-                dplyr::select(
-                  all_of(variablesSelecionadas)
-                ) |> 
-                dplyr::mutate(
-                  consequence_terms = sapply(
-                    consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
-                  )
-                ) |> 
-                dplyr::mutate(
-                  spliceai = paste0(
-                    as.vector(
-                      rbind(
-                        paste0(names(infoTranscript$spliceai), ":"), 
-                        paste0(
-                          unlist(infoTranscript$spliceai, use.names = FALSE), 
-                          ";"
-                        )
+        data <- rbind(
+          data,
+          cbind(
+            data.frame(
+              input = unlist(VEP$input)[i]
+            ),
+            infoTranscript |> 
+              dplyr::select(
+                all_of(variablesSelecionadas)
+              ) |> 
+              dplyr::mutate(
+                consequence_terms = sapply(
+                  consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+                )
+              ) |> 
+              dplyr::mutate(
+                spliceai = paste0(
+                  as.vector(
+                    rbind(
+                      paste0(names(infoTranscript$spliceai), ":"), 
+                      paste0(
+                        unlist(infoTranscript$spliceai, use.names = FALSE), 
+                        ";"
                       )
-                    ), # Para que se intercalen: https://stackoverflow.com/questions/50516915/interlacing-two-vectors
-                    collapse = " "
-                  )
-                ) |> 
-                dplyr::mutate_at(
-                  vars(
-                    variablesSelecionadas[
-                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms", "blosum62"))
-                    ]
-                  ),
-                  ~ unlist(.x)
+                    )
+                  ), # Para que se intercalen: https://stackoverflow.com/questions/50516915/interlacing-two-vectors
+                  collapse = " "
                 )
-            )
+              ) |> 
+              dplyr::mutate_at(
+                vars(
+                  variablesSelecionadas[
+                    !(variablesSelecionadas %in% c("spliceai", "consequence_terms", "blosum62"))
+                  ]
+                ),
+                ~ unlist(.x)
+              )
           )
-        } else {
-          data <- rbind(
-            data,
-            cbind(
-              data.frame(
-                input = unlist(VEP$input)[i]
-              ),
-              infoTranscript |> 
-                dplyr::select(
-                  all_of(variablesSelecionadas)
-                ) |> 
-                dplyr::mutate(
-                  consequence_terms = sapply(
-                    consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
-                  )
-                ) |> 
-                dplyr::mutate_at(
-                  vars(
-                    variablesSelecionadas[
-                      !(variablesSelecionadas %in% c("spliceai", "consequence_terms", "blosum62"))
-                    ]
-                  ),
-                  ~ unlist(.x)
-                )
-            )
-          )
-          
-        }
+        )
         
       }
-      if ("blosum62" %in% names(data)) {
-        data <- data |> 
-          dplyr::mutate(
-            blosum62 = purrr::map_dbl( # esto es porque había listas de NULL y si hacía unlist() se rompe porque elimina esas listas de NULL
-              blosum62,
-              ~ if (is.null(.x)) NA_real_ else as.numeric(.x)
-            )
+      data <- data |> 
+        dplyr::mutate(
+          blosum62 = purrr::map_dbl( # esto es porque había listas de NULL y si hacía unlist() se rompe porque elimina esas listas de NULL
+            blosum62,
+            ~ if (is.null(.x)) NA_real_ else as.numeric(.x)
           )
-      }
+        )
     } # Para que no haga 1:0 en el for
     
     data <- merge(
@@ -944,9 +917,6 @@ server <- function(input, output) {
     } else {
       info <- merge(
         eSummary() |> 
-          dplyr::select(
-            - GoldStarN
-          ) |> 
           dplyr::mutate(
             input = Titulo |>
               stringr::str_remove(
@@ -1061,12 +1031,21 @@ server <- function(input, output) {
     #   "Variante de estudio sin clasificación" = "Variante de estudio sin clasificación"
     # )
     
+    filtroEstrellas <- as.numeric(input$starClinVar)
+    filtroClasificacion <- input$selectClasificacion
+    
     info |> 
       dplyr::mutate(
         chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
       ) |> 
       dplyr::mutate(
         esVarianteEstudio = as.character(esVarianteEstudio)
+      ) |> 
+      dplyr::filter( # Filtros !!!
+        esVarianteEstudio == "TRUE" |
+          (GoldStarN %in% filtroEstrellas & 
+             Clasificacion %in% filtroClasificacion
+          )
       ) |> 
       merge(
         # Para asignar una altura según la clasificación
@@ -1129,7 +1108,7 @@ server <- function(input, output) {
         )
       )
     
-    if ("spliceai" %in% names(infoMod)) {
+    if ("SpliceAI" %in% input$selectPlugin) {
       for (i in 1:nrow(infoMod)) {
         infoMod$deltaScore[i] <- ifelse(
           test = is.na(
@@ -1169,7 +1148,7 @@ server <- function(input, output) {
       }
     }
     
-    if ("blosum62" %in% names(infoMod)) {
+    if ("Blosum62" %in% input$selectPlugin) {
       infoMod <- infoMod |> 
         dplyr::mutate(
           blosumChar = ifelse(
