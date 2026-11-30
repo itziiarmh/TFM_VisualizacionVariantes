@@ -8,6 +8,8 @@ library(shiny.gosling)
 library(dplyr)
 library(bslib)
 library(shinyWidgets)
+library(shinyvalidate)
+library(BSgenome.Hsapiens.UCSC.hg38)
 #### Librerías ####
 
 #### Definición de los visuales en JavaScript ####
@@ -15,8 +17,6 @@ library(shinyWidgets)
 # https://github.com/Appsilon/shiny.gosling/tree/main/inst/examples
 
 # Guía de ejemplos de gosling: https://gosling-lang.org/examples/
-
-
 #### Definición de los visuales en JavaScript ####
 
 #### UI ####
@@ -271,8 +271,61 @@ server <- function(input, output) {
   #### Zona sidebar ####
   
   # Hay que verificar que el la variante de input tiene sentido:
-  varianteInputValida <- reactive({
-    
+  iv <- InputValidator$new()
+  
+  # Reglas de validación
+  # Campo obligatorio:
+  iv$add_rule("varianteEstudio", sv_required(message = "Campo obligarorio"))
+  
+  # Que sean 5 elementos
+  iv$add_rule("varianteEstudio", function(value) {
+    if (length(stringr::str_split_1(
+      string = input$varianteEstudio,
+      pattern = " "
+    )) != 5) {
+      "El formato en el que ha sido introducida la variante no es válido"
+    }
+  })
+  # Lo de function lo he cogido de https://rstudio.github.io/shinyvalidate/articles/shinyvalidate.html
+  
+  # Que existe en el genoma, para tener la referencia se usa el paquete BSgenome.Hsapiens.UCSC.hg38
+  iv$add_rule("varianteEstudio", function(value) {
+
+    genoma <- seqinfo(BSgenome.Hsapiens.UCSC.hg38)
+
+    chr <- paste0(
+      "chr",
+      stringr::str_split_1(
+        string = input$varianteEstudio,
+        pattern = " "
+      )[1]
+    )
+    pos <- stringr::str_split_1(
+      string = input$varianteEstudio,
+      pattern = " "
+    )[2]
+
+    if (!(chr %in% seqnames(genoma))) {
+      "El cromosoma introducido no existe en el genoma de referencia (hg38)"
+    } else {
+      if (pos < 1 | pos > seqlengths(genoma)[chr]) {
+        "La posición introducida no existe en el rango del cromosoma seleccionado"
+      }
+    }
+  })
+  
+  # Que se muestren los avisos en tiempo real:
+  iv$enable()
+  
+  # Para que sea NULL si no es válida porque rompe el renderizado el FALSE:
+  varianteValida <- reactiveVal("")
+  
+  observe({
+    if (input$varianteEstudio != "" & iv$is_valid()) {
+      varianteValida(input$varianteEstudio)
+    } else {
+      varianteValida("")
+    }
   })
   
   #### APIs ####
@@ -281,7 +334,7 @@ server <- function(input, output) {
   # clasificación de la patogeneidad:
   
   IDs_eSearch <- reactive({
-    req(input$varianteEstudio)
+    req(varianteValida())
     
     varianteEstudio <- input$varianteEstudio |> 
       stringr::str_split(
@@ -404,7 +457,7 @@ server <- function(input, output) {
   })
   
   VEP_VarianteInput <- reactive({
-    req(input$varianteEstudio)
+    req(varianteValida())
     # https://rest.ensembl.org/documentation/info/vep_region_post
     
     url <- "https://rest.ensembl.org/vep/human/region?hgvs=1&mane=1&SpliceAI=2&Blosum62=1"
