@@ -18,6 +18,114 @@ library(grantham)
 # Guía de ejemplos de gosling: https://gosling-lang.org/examples/
 #### Definición de los visuales en JavaScript ####
 
+#### Variables globales ####
+# Basado en la clasificación que se toma para aisgnar los colores en SpadaHC
+diccionarioClasifiacionVariantes <- data.frame(
+  term = c(
+    "Benign",
+    "Benign, other",
+    "Benign/Likely benign",
+    "Likely benign",
+    "Likely benign, other",
+    "Benign/Likely benign, risk factor",
+    "Uncertain significance",
+    "Uncertain significance, risk factor",
+    "Uncertain significance/Uncertain risk allele",
+    "Likely pathogenic",
+    "Pathogenic/Likely pathogenic",
+    "Pathogenic/Likely pathogenic, risk factor",
+    "Pathogenic",
+    "Conflicting interpretations of pathogenicity",
+    "Conflicting interpretations of pathogenicity, association, risk factor",
+    "Conflicting interpretations of pathogenicity, risk factor",
+    "Conflicting interpretations of pathogenicity, other",
+    "drug response",
+    "drug response, risk factor",
+    "risk factor",
+    "other",
+    "not provided",
+    "Conflicting classifications of pathogenicity, association, risk factor",
+    "no classification for the single variant",
+    "Conflicting classifications of pathogenicity, risk factor",
+    "Conflicting classifications of pathogenicity",
+    "Conflicting classifications of pathogenicity, other",
+    "Pathogenic/Likely pathogenic/Pathogenic, low penetrance/Established risk allele",
+    "Conflicting interpretations of pathogenicity, association",
+    "Conflicting classifications of pathogenicity, association",
+    "Pathogenic/Likely pathogenic, other",
+    "Benign/Likely benign, other",
+    "Pathogenic/Likely pathogenic, association",
+    "Likely benign, drug response",
+    "Benign, risk factor",
+    "no classifications from unflagged records",
+    "Pathogenic/Likely pathogenic/Pathogenic, low penetrance",
+    "Pathogenic/Likely pathogenic/Likely pathogenic, low penetrance",
+    "Benign, association",
+    "Uncertain significance/VUS-high"
+  ),
+  key = c(
+    "Variante benigna",
+    "Variante benigna",
+    "Variante probablemente benigna",
+    "Variante probablemente benigna",
+    "Variante probablemente benigna",
+    "Otros",
+    "Variante de significado clínico desconocido",
+    "Variante de significado clínico desconocido",
+    "Variante de significado clínico desconocido",
+    "Variante probablemente patogénica",
+    "Variante probablemente patogénica",
+    "Variante probablemente patogénica",
+    "Variante patogénica",
+    "Variante con interpretaciones contradictorias",
+    "Variante con interpretaciones contradictorias",
+    "Variante con interpretaciones contradictorias",
+    "Variante con interpretaciones contradictorias",
+    "Otros",
+    "Otros",
+    "Otros",
+    "Otros",
+    "Otros",
+    "Variante con interpretaciones contradictorias",
+    "Otros",
+    "Variante con interpretaciones contradictorias",
+    "Variante con interpretaciones contradictorias",
+    "Variante con interpretaciones contradictorias",
+    "Variante probablemente patogénica",
+    "Variante con interpretaciones contradictorias",
+    "Variante con interpretaciones contradictorias",
+    "Variante probablemente patogénica",
+    "Variante probablemente benigna",
+    "Variante probablemente patogénica",
+    "Variante probablemente benigna",
+    "Variante benigna",
+    "Otros",
+    "Variante probablemente patogénica",
+    "Variante probablemente patogénica",
+    "Variante benigna",
+    "Variante de significado clínico desconocido"
+  ),
+  altura = c(
+    4, 4, 2, 2, 2, 0, 0, 0, 0, -2,
+    -2, -2, -4, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, -2, 0, 0,
+    -2, 2, -2, 2, 4, 0, -2, -2, 4, 0
+  ),
+  color = c(
+    "#A2CD5A", "#A2CD5A", "#CAFF70", "#CAFF70", "#CAFF70", "#CDAF95", 
+    "#FFA07A", "#FFA07A", "#FFA07A", "#FF4040",
+    "#FF4040", "#FF4040", "#CD2626", "#EE9572", "#EE9572", "#EE9572", 
+    "#EE9572", "#CDAF95", "#CDAF95", "#CDAF95",
+    "#CDAF95", "#CDAF95", "#EE9572", "#CDAF95", "#EE9572", "#EE9572", 
+    "#EE9572", "#FF4040", "#EE9572", "#EE9572",
+    "#FF4040", "#CAFF70", "#FF4040", "#CAFF70", "#A2CD5A", "#CDAF95", 
+    "#FF4040", "#FF4040", "#A2CD5A", "#FFA07A"
+  )
+)
+
+
+#### Variables globales ####
+
 #### UI ####
 ui <- page_sidebar(
     
@@ -83,13 +191,19 @@ ui <- page_sidebar(
             
           /* Separar el label de las opciones */
             #selectPlugin .control-label {
-              margin-bottom: 18px;
+              margin-bottom: 30px;
+            }
+            
+          /* Separar el label de las opciones */
+            #starClinVar .btn-group-container-sw {
+              margin-top: 15px;
+              margin-left: 15px;
             }
           
           /* Quitar el cuadrado del fondo de las estrellas y el borde: */
             #starClinVar .btn {
               background-color: transparent;
-              border: none;
+              border-color: #C1CDCD;
               box-shadow: none;
               color: #C1CDCD;
             }
@@ -99,46 +213,86 @@ ui <- page_sidebar(
             #starClinVar .btn:hover,
             #starClinVar .btn-check:checked + .btn {
               background-color: transparent;
-              border: none;
+              border-color: #FFD700;
               box-shadow: none;
               color: #FFD700;
             }
           
-          /* Que sean más grandes y rellenas por dentro */
-            #starClinVar .btn i {
-              font-size: 1em;
-              font-weight: 900;
-            }
-          
           /* Quitar el cuadrado del fondo de la clasificación y el borde: */
+          /* Que sean más pequeñas las letras */
             #selectClasificacion .btn {
               background-color: transparent;
               border: none;
               box-shadow: none;
               color: #C1CDCD;
+              font-size: 0.9em;
             }
-          
-          /* Que cuando se activen sí queden en color azul claro y rellenas: */
-            #selectClasificacion .btn.active,
-            #selectClasificacion .btn:hover,
-            #selectClasificacion .btn-check:checked + .btn {
-              background-color: transparent;
-              border: none;
-              box-shadow: none;
-              color: #000000;
-            }
-          
-          /* Que sean más pequeñas las letras */
-            #selectClasificacion .btn {
-              font-size: 0.8em;
-            }
-          
-          /* Separar el label de las opciones */
+            
+          /* Para centrar las clasificaciones y expandirlas. */
+          /* Además, separar el label de las opciones */
             #selectClasificacion .btn-group-container-sw {
+              display: flex !important;
+              flex-wrap: wrap;
+              justify-content: center;
+              align-items: center;
+              gap: 10px 12px;
+              width: 100%;
               margin-top: 20px;
             }
             
+          /* Estado activado y hover (texto negro) */
+          #selectClasificacion .btn.active,
+          #selectClasificacion .btn:hover,
+          #selectClasificacion .btn-check:checked + .btn {
+            color: #000000;
+            box-shadow: none;
+          }
+            
+          /* Refuerzo visual por colores en las variantes */
+          /* 1. Variante benigna (#A2CD5A) */
+          #selectClasificacion1:checked + label.btn,
+          label.btn[for='selectClasificacion1']:hover {
+            background-color: rgba(162, 205, 90, 0.35) !important;
+          }
+          
+          /* 2. Variante probablemente benigna (#CAFF70) */
+          #selectClasificacion2:checked + label.btn,
+          label.btn[for='selectClasificacion2']:hover {
+            background-color: rgba(202, 255, 112, 0.35) !important;
+          }
+          
+          /* 3. Variante probablemente patogénica (#FF4040) */
+          #selectClasificacion3:checked + label.btn,
+          label.btn[for='selectClasificacion3']:hover {
+            background-color: rgba(255, 64, 64, 0.35) !important;
+          }
+          
+          /* 4. Variante patogénica (#CD2626) */
+          #selectClasificacion4:checked + label.btn,
+          label.btn[for='selectClasificacion4']:hover {
+            background-color: rgba(205, 38, 38, 0.45) !important;
+          }
+          
+          /* 5. Variante de significado clínico desconocido (#FFA07A) */
+          #selectClasificacion5:checked + label.btn,
+          label.btn[for='selectClasificacion5']:hover {
+            background-color: rgba(255, 160, 122, 0.35) !important;
+          }
+          
+          /* 6. Variante con interpretaciones contradictorias (#EE9572) */
+          #selectClasificacion6:checked + label.btn,
+          label.btn[for='selectClasificacion6']:hover {
+            background-color: rgba(238, 149, 114, 0.45) !important;
+          }
+          
+          /* 7. Otros (#CDAF95) */
+          #selectClasificacion7:checked + label.btn,
+          label.btn[for='selectClasificacion7']:hover {
+            background-color: rgba(205, 175, 149, 0.35) !important;
+          }
+            
           "))
+          
         ),
         ##### Tags #####
         
@@ -152,48 +306,45 @@ ui <- page_sidebar(
           checkboxGroupButtons(
             inputId = "starClinVar",
             label = "Estrellas en ClinVar:",
-            justified = TRUE,
-            individual = TRUE,
-            width = "50%",
+            justified = FALSE,
+            individual = FALSE,
+            width = "55%",
+            size = "lg",
             choiceNames = list(
-              icon("circle"), icon("star"), icon("star"), 
-              icon("star"), icon("star")
+              "☆☆☆☆", "★☆☆☆", "★★☆☆", "★★★☆", "★★★★"
             ),
             choiceValues = 0:4,
             selected = 0:4
           ),
-          prettyCheckboxGroup(
+          checkboxGroupInput(
             inputId = "selectPlugin",
             label = "Incluir anotaciones mediante el plugin de VEP:",
             choiceNames = c("Splice AI", "BLOSUM62"),
             choiceValues = c("SpliceAI", "Blosum62"),
-            shape = "round",
-            fill = TRUE,
-            status = "success",
-            width = "50%",
-            inline = TRUE
+            width = "45%",
+            inline = FALSE
           )
         ),
-        br(),
+        # br(),
         
         checkboxGroupButtons(
           inputId = "selectClasificacion",
           label = "Clasificación:",
-          justified = TRUE,
+          justified = FALSE,
           individual = TRUE,
           width = "100%",
-          choiceNames = c(
-            "Variante patogénica", "Variante probablemente patogénica", 
+          choices = c(
+            "Variante benigna", "Variante probablemente benigna",
+            "Variante probablemente patogénica", "Variante patogénica",
             "Variante de significado clínico desconocido",
-            "Variante probablemente benigna", "Variante benigna"
-          ),
-          choiceValues = c(
-            "Pathogenic", "Likely pathogenic", "Uncertain significance",
-            "Likely benign", "Benign"
+            "Variante con interpretaciones contradictorias",
+            "Otros"
           ),
           selected = c(
-            "Pathogenic", "Likely pathogenic", "Uncertain significance",
-            "Likely benign", "Benign"
+            "Variante benigna", "Variante probablemente benigna",
+            "Variante de significado clínico desconocido",
+            "Variante con interpretaciones contradictorias",
+            "Variante probablemente patogénica", "Variante patogénica", "Otros"
           )
         )
       ),
@@ -540,7 +691,7 @@ server <- function(input, output) {
         Clasificacion, input, ReviewStatus, ID, Titulo, chr, start, stop, 
         molecularConsequence, GoldStar, gene_symbol, amino_acids, 
         protein_start, consequence_terms, impact, hgvsp, hgvsc, 
-        esVarianteEstudio, altura, traduccion
+        esVarianteEstudio, altura
       ) |> 
       merge( # Añado la info de SpliceAI y BLOSUM62
         VEP_VarianteInput() |> 
@@ -548,20 +699,6 @@ server <- function(input, output) {
             - input
           )
       )
-    
-    dicClasificacion <- data.frame(
-      traduccion = c(
-        "Variante patogénica", "Variante probablemente patogénica", 
-        "Variante de significado clínico desconocido",
-        "Variante probablemente benigna", "Variante benigna",
-        "Variante de estudio sin clasificación"
-      ),
-      Clasificacion = c(
-        "Pathogenic", "Likely pathogenic", "Uncertain significance",
-        "Likely benign", "Benign",
-        "Variante de estudio sin clasificación"
-      )
-    )
     
     # ¿Qué es HGVS? https://www.sophiagenetics.com/resource/hgvs-nomenclature/
     # hgvsc habla de la posición del nucleótido afectado y el cambio que se ha producido
@@ -571,91 +708,11 @@ server <- function(input, output) {
         hgvsc
       ) |> 
       dplyr::mutate(
-        hgvsc = stringr::str_remove(
-          string = hgvsc,
-          pattern = "^.*?(?=c\\.)" # Todo lo que hay delante del c.
-        )
-      ) |> 
-      dplyr::mutate(
-        posiciones = stringr::str_extract_all(
-          string = hgvsc,
-          pattern = "\\d+" # Todos los números hay delante del c.
-        ) |> unlist()
-      ) |> 
-      dplyr::mutate(
-        expl = ifelse(
-          test = stringr::str_detect(string = hgvsc, pattern = ">"),
-          yes = paste0(
-            "Sustitución en la posición ", posiciones[1], " del nucleótido ",
-            stringr::str_extract(string = hgvsc, pattern = "([A-Za-z])(?=>)"),
-            " por el nucleótido ",
-            stringr::str_extract(string = hgvsc, pattern = "(?<=>)([A-Za-z])"),
-            "."
-          ),
-          no = ifelse(
-            test = (
-              stringr::str_detect(string = hgvsc, pattern = "del") &
-                stringr::str_detect(string = hgvsc, pattern = "ins")
-            ),
-            yes = paste0(
-              "Los nucleótidos ", 
-              stringr::str_remove(
-                string = stringr::str_remove(
-                  string = stringr::str_remove(
-                    string = stringr::str_remove(
-                      string = hgvsc, 
-                      pattern = ".*(?=del)" # Borro todo lo de delante de del
-                    ),
-                    pattern = "del" # Borro el del
-                  ),
-                  pattern = "(?<=ins).*" # Borro todo lo de delante de ins
-                ),
-                pattern = "ins" # Borro el ins 
-              ), " de la posición ", 
-              posiciones |> paste0(collapse = ":"), # Si hay dos pondrá : entre ellos
-              " se eliminan y se sustituyen por ",
-              string = stringr::str_remove(
-                string = stringr::str_remove(
-                  string = hgvsc, 
-                  pattern = ".*(?=ins)" # Borro todo lo de delante de ins
-                ),
-                pattern = "ins" # Borro el ins
-              )
-            ),
-            no = ifelse(
-              test = stringr::str_detect(string = hgvsc, pattern = "del"),
-              yes = paste0(
-                "Los nucleótidos ", 
-                stringr::str_remove(
-                  string = stringr::str_remove(
-                    string = hgvsc, 
-                    pattern = ".*(?=del)" # Borro todo lo de delante de del
-                  ),
-                  pattern = "del" # Borro el del
-                ),
-                " eliminados en la posición ",
-                posiciones |> paste0(collapse = ":"), "."
-              ),
-              no = ifelse(
-                test = stringr::str_detect(string = hgvsc, pattern = "ins"),
-                yes = paste0(
-                  "Los nucleótidos ", 
-                  stringr::str_remove(
-                    string = stringr::str_remove(
-                      string = hgvsc, 
-                      pattern = ".*(?=ins)" # Borro todo lo de delante de ins
-                    ),
-                    pattern = "ins" # Borro el ins
-                  ),
-                  " insertados en la posición ",
-                  posiciones |> paste0(collapse = ":"), "."
-                ),
-                no = paste0(
-                  "Nucleótidos de las posiciones ", 
-                  posiciones |> paste0(collapse = ":"), " duplicados."
-                )
-              )
-            )
+        expl = paste0(
+          "Descripción de la variante: ", 
+          stringr::str_remove(
+            string = hgvsc,
+            pattern = "^.*?(?=c\\.)" # Todo lo que hay delante del c.
           )
         )
       ) |> 
@@ -684,9 +741,9 @@ server <- function(input, output) {
         expl
       )
     
-    clasificacion <- dicClasificacion$traduccion[
-      dicClasificacion$Clasificacion == info$Clasificacion
-    ]
+    clasificacion <- paste0(
+      "Clasificación: ", info$Clasificacion
+    )
     
     clinVar <- ifelse(
       test = is.na(info$GoldStar),
@@ -710,7 +767,17 @@ server <- function(input, output) {
       info$spliceai |> 
         dplyr::select(
           DS_AG, DS_AL, DS_DG, DS_DL
-        ) |> unlist() |> max()
+        ) |> unlist() |> max(),
+      " con ",
+      Map( # Esto de aquí: https://stackoverflow.com/questions/41684421/pasting-the-column-name-to-each-value-of-a-dataframe-in-r
+        paste, 
+        c("DS_AG", "DS_AL", "DS_DG", "DS_DL"),  
+        info$spliceai |> 
+          dplyr::select(
+            DS_AG, DS_AL, DS_DG, DS_DL
+          ) |> unlist(),
+        sep = ": "
+      ) |> paste0(collapse = "; ")
     )
     # Delta score of a variant, defined as the maximum of (DS_AG, DS_AL, DS_DG, DS_DL), 
     # ranges from 0 to 1 and can be interpreted as the probability of the variant being 
@@ -752,7 +819,8 @@ server <- function(input, output) {
         )
       ),
       p(clinVar),
-      p(paste0(spliceAI, " - ", blosum))
+      p(spliceAI),
+      p(blosum)
       # value = paste0(
       #   clasificacion, "\n", hgvsc, "\n", hgvsp, "\n", clinVar
       # )
@@ -1012,27 +1080,14 @@ server <- function(input, output) {
     }
     # browser()
     
-    # # Para asignar una altura según la clasificación
-    # alturasClas <- c(
-    #   "Pathogenic" = -4,
-    #   "Likely pathogenic" = -2,
-    #   "Uncertain significance" = 0,
-    #   "Likely benign" = 2,
-    #   "Benign" = 4,
-    #   "Variante de estudio sin clasificación" = 0
-    # )
-    # 
-    # traduccionesClas <- c(
-    #   "Pathogenic" = "Variante patogénica",
-    #   "Likely pathogenic" = "Variante probablemente patogénica",
-    #   "Uncertain significance" = "Variante de significado clínico desconocido",
-    #   "Likely benign" = "Variante probablemente benigna",
-    #   "Benign" = "Variante benigna",
-    #   "Variante de estudio sin clasificación" = "Variante de estudio sin clasificación"
-    # )
-    
     filtroEstrellas <- as.numeric(input$starClinVar)
-    filtroClasificacion <- input$selectClasificacion
+    filtroClasificacion <- diccionarioClasifiacionVariantes |> 
+      dplyr::filter(
+        key %in% input$selectClasificacion
+      ) |> 
+      dplyr::pull(
+        term
+      )
     
     info |> 
       dplyr::mutate(
@@ -1048,41 +1103,10 @@ server <- function(input, output) {
           )
       ) |> 
       merge(
-        # Para asignar una altura según la clasificación
-        data.frame(
-          Clasificacion = c(
-            "Pathogenic", "Likely pathogenic", "Uncertain significance",
-            "Likely benign", "Benign", "Variante de estudio sin clasificación"
-          ),
-          altura = c(seq(from = -4, to = 4, by = 2), 0),
-          # Ponemos negativos a los patogénicos y positivos a los benignos y
-          # A la de estudio si no tiene clasificación también 0
-          traduccion = c(
-            "Variante patogénica", "Variante probablemente patogénica",
-            "Variante de significado clínico desconocido",
-            "Variante probablemente benigna", "Variante benigna",
-            "Variante de estudio sin clasificación"
-          )
-          # Podemos la traducción tb para verla en la leyenda del lollipop
-        )
+        diccionarioClasifiacionVariantes,
+        by.x = "Clasificacion",
+        by.y = "term"
       )
-      # dplyr::mutate( # Si comparte dos clasificaciones, hago la media de las alturas
-      #   altura = sapply(
-      #     stringr::str_split_1(string = Clasificacion, pattern = "/"), 
-      #     function(x) {
-      #       mean(alturasClas[x])
-      #     }
-      #   )
-      # ) |> 
-      #   dplyr::mutate(# ESTO NO ESTÁ ACABADO, AHORA MISMO NO FUNCIONA!!!
-      #     traduccion = sapply(
-      #       stringr::str_split_1(string = Clasificacion, pattern = "/"),
-      #       function(x) {
-      #         stringr::str_s
-      #       }
-      #     ) |> 
-      #       paste0(collapse = "/")
-      #   )
     
   })
   
@@ -1106,6 +1130,13 @@ server <- function(input, output) {
           yes = "No hay revisión disponible",
           no = GoldStar
         )
+      ) |> 
+      dplyr::mutate(
+        destacarVariante = ifelse(
+          test = GoldStar %in% c("Tres", "Cuatro"),
+          yes = 1,
+          no = 0
+        )
       )
     
     if ("SpliceAI" %in% input$selectPlugin) {
@@ -1128,21 +1159,30 @@ server <- function(input, output) {
             )
           ),
           yes = "-",
-          no = as.character(
-            max(
-              as.numeric(
-                (infoMod$spliceai[i] |>
-                   stringr::str_split_1(
-                     pattern = "; "
-                   ) |> 
-                   stringr::str_sort()
-                )[5:8] |> 
-                  stringr::str_extract_all(
-                    pattern = "\\b0(\\.\\d+)?\\b|\\b1(\\.0+)?\\b"
-                  ) |> 
-                  unlist()
+          no = paste0(
+            as.character(
+              max(
+                as.numeric(
+                  (infoMod$spliceai[i] |>
+                     stringr::str_split_1(
+                       pattern = "; "
+                     ) |> 
+                     stringr::str_sort()
+                  )[5:8] |> 
+                    stringr::str_extract_all(
+                      pattern = "\\b0(\\.\\d+)?\\b|\\b1(\\.0+)?\\b"
+                    ) |> 
+                    unlist()
+                )
               )
-            )
+            ), " con ", 
+            (infoMod$spliceai[i] |>
+               stringr::str_split_1(
+                 pattern = "; "
+                 ) |> 
+               stringr::str_sort() |> 
+               stringr::str_remove_all(pattern = ";") # Se quedaba en el último un ;
+            )[5:8] |> paste0(collapse = "; ")
           )
         )
       }
@@ -1189,7 +1229,7 @@ server <- function(input, output) {
     track_lineas <- add_single_track(
       data = track,
       mark = "bar",
-      opacity = 0.5,
+      opacity = 0.75,
       x = visual_channel_x(field = "start", type = "genomic"),
       y = visual_channel_y(
         field = "altura", 
@@ -1197,7 +1237,14 @@ server <- function(input, output) {
         domain = c(-5, 6),
         axis = "none"
       ),
-      color = visual_channel_color(value = "#838B8B")
+      color = visual_channel_color(
+        field = "esVarianteEstudio",
+        type = "nominal",
+        domain = c("TRUE", "FALSE"),
+        legend = FALSE,
+        range = c("#030303", "#A6A6A6")
+      ),
+      size = 2.5
     ) 
     # browser()
     
@@ -1215,17 +1262,20 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "traduccion",
+            field = "Clasificacion",
             type = "nominal",
             domain = c(
-              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante benigna", "Variante probablemente benigna",
+              "Variante probablemente patogénica", "Variante patogénica",
               "Variante de significado clínico desconocido",
-              "Variante probablemente benigna", "Variante benigna", 
+              "Variante con interpretaciones contradictorias",
+              "Otros", 
               "Variante de estudio sin clasificación"
             ),
             legend = TRUE,
             range = c(
-              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+              "#A2CD5A", "#CAFF70", "#FF4040", "#CD2626",
+              "#FFA07A", "#EE9572", "#CDAF95", "#EED2EE"
             )
           ),
           size = visual_channel_size(
@@ -1235,6 +1285,13 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
+          stroke = visual_channel_stroke(value = "#000000"), 
+          strokeWidth = visual_channel_stroke_width(
+            field = "destacarVariante",
+            type = "quantitative",
+            domain = c(0, 1),
+            range = c(0, 3)
+          ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
               field = "input",
@@ -1242,7 +1299,7 @@ server <- function(input, output) {
               alt = "Variante"
             ),
             visual_channel_tooltip(
-              field = "traduccion",
+              field = "Clasificacion",
               type = "nominal",
               alt = "Clasificación"
             ),
@@ -1272,14 +1329,6 @@ server <- function(input, output) {
               alt = "Puntuación BLOSUM62"
             )
           )
-          # opacity = visual_channel_opacity(
-          #   field = "GoldStar",
-          #   type = "nominal",
-          #   domain = c(
-          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
-          #   ),
-          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
-          # )
         )
       } else {
         # Pones los puntos con las alturas:
@@ -1294,17 +1343,20 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "traduccion",
+            field = "Clasificacion",
             type = "nominal",
             domain = c(
-              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante benigna", "Variante probablemente benigna",
+              "Variante probablemente patogénica", "Variante patogénica",
               "Variante de significado clínico desconocido",
-              "Variante probablemente benigna", "Variante benigna", 
+              "Variante con interpretaciones contradictorias",
+              "Otros", 
               "Variante de estudio sin clasificación"
             ),
             legend = TRUE,
             range = c(
-              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+              "#A2CD5A", "#CAFF70", "#FF4040", "#CD2626",
+              "#FFA07A", "#EE9572", "#CDAF95", "#EED2EE"
             )
           ),
           size = visual_channel_size(
@@ -1314,6 +1366,13 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
+          stroke = visual_channel_stroke(value = "#000000"), 
+          strokeWidth = visual_channel_stroke_width(
+            field = "destacarVariante",
+            type = "quantitative",
+            domain = c(0, 1),
+            range = c(0, 3)
+          ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
               field = "input",
@@ -1321,7 +1380,7 @@ server <- function(input, output) {
               alt = "Variante"
             ),
             visual_channel_tooltip(
-              field = "traduccion",
+              field = "Clasificacion",
               type = "nominal",
               alt = "Clasificación"
             ),
@@ -1346,14 +1405,6 @@ server <- function(input, output) {
               alt = "Delta Score"
             )
           )
-          # opacity = visual_channel_opacity(
-          #   field = "GoldStar",
-          #   type = "nominal",
-          #   domain = c(
-          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
-          #   ),
-          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
-          # )
         )
       }
     } else {
@@ -1370,17 +1421,20 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "traduccion",
+            field = "Clasificacion",
             type = "nominal",
             domain = c(
-              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante benigna", "Variante probablemente benigna",
+              "Variante probablemente patogénica", "Variante patogénica",
               "Variante de significado clínico desconocido",
-              "Variante probablemente benigna", "Variante benigna", 
+              "Variante con interpretaciones contradictorias",
+              "Otros", 
               "Variante de estudio sin clasificación"
             ),
             legend = TRUE,
             range = c(
-              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+              "#A2CD5A", "#CAFF70", "#FF4040", "#CD2626",
+              "#FFA07A", "#EE9572", "#CDAF95", "#EED2EE"
             )
           ),
           size = visual_channel_size(
@@ -1390,6 +1444,13 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
+          stroke = visual_channel_stroke(value = "#000000"), 
+          strokeWidth = visual_channel_stroke_width(
+            field = "destacarVariante",
+            type = "quantitative",
+            domain = c(0, 1),
+            range = c(0, 3)
+          ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
               field = "input",
@@ -1397,7 +1458,7 @@ server <- function(input, output) {
               alt = "Variante"
             ),
             visual_channel_tooltip(
-              field = "traduccion",
+              field = "Clasificacion",
               type = "nominal",
               alt = "Clasificación"
             ),
@@ -1422,14 +1483,6 @@ server <- function(input, output) {
               alt = "Puntuación BLOSUM62"
             )
           )
-          # opacity = visual_channel_opacity(
-          #   field = "GoldStar",
-          #   type = "nominal",
-          #   domain = c(
-          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
-          #   ),
-          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
-          # )
         )
       } else {
         # Pones los puntos con las alturas:
@@ -1444,17 +1497,20 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "traduccion",
+            field = "Clasificacion",
             type = "nominal",
             domain = c(
-              "Variante patogénica", "Variante probablemente patogénica", 
+              "Variante benigna", "Variante probablemente benigna",
+              "Variante probablemente patogénica", "Variante patogénica",
               "Variante de significado clínico desconocido",
-              "Variante probablemente benigna", "Variante benigna", 
+              "Variante con interpretaciones contradictorias",
+              "Otros", 
               "Variante de estudio sin clasificación"
             ),
             legend = TRUE,
             range = c(
-              "#8B2323", "#EE6A50", "#FFA07A", "#CAFF70", "#A2CD5A", "#CDB5CD"
+              "#A2CD5A", "#CAFF70", "#FF4040", "#CD2626",
+              "#FFA07A", "#EE9572", "#CDAF95", "#EED2EE"
             )
           ),
           size = visual_channel_size(
@@ -1464,6 +1520,13 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
+          stroke = visual_channel_stroke(value = "#000000"), 
+          strokeWidth = visual_channel_stroke_width(
+            field = "destacarVariante",
+            type = "quantitative",
+            domain = c(0, 1),
+            range = c(0, 3)
+          ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
               field = "input",
@@ -1471,7 +1534,7 @@ server <- function(input, output) {
               alt = "Variante"
             ),
             visual_channel_tooltip(
-              field = "traduccion",
+              field = "Clasificacion",
               type = "nominal",
               alt = "Clasificación"
             ),
@@ -1491,14 +1554,6 @@ server <- function(input, output) {
               alt = "Consecuencia"
             )
           )
-          # opacity = visual_channel_opacity(
-          #   field = "GoldStar",
-          #   type = "nominal",
-          #   domain = c(
-          #     "Cuatro", "Tres", "Dos", "Una", "Cero", "No hay revisión disponible"
-          #   ),
-          #   range = c(seq(from = 1, to = 0.6, by = -0.1), 1)
-          # )
         )
       }
     }
