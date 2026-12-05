@@ -527,10 +527,7 @@ server <- function(input, output) {
   })
   
   eSummary <- reactive({
-    req(IDs_eSearch()
-      #   , input$starClinVar, 
-      # input$selectClasificacion, VEP_VarianteInput()
-    )
+    req(IDs_eSearch())
     # browser()
     esummary <- POST(
       url = paste0(
@@ -593,39 +590,10 @@ server <- function(input, output) {
     }
     
     esummary
-    # # browser()
-    # rbind( # Esto lo hago para que los filtros no afecten nunca a la variante de estudio
-    #   esummary |> 
-    #     dplyr::filter(
-    #       GoldStarN %in% input$starClinVar
-    #     ) |> 
-    #     dplyr::filter(
-    #       Clasificacion %in% input$selectClasificacion
-    #     ),
-    #   esummary |> 
-    #     dplyr::filter(
-    #       stringr::str_detect(
-    #         string = Titulo,
-    #         pattern = stringr::str_remove(
-    #           string = unique(VEP_VarianteInput()$hgvsc),
-    #           pattern = "^.*?(?=c\\.)" # Todo lo que hay delante de c.
-    #         )
-    #       )
-    #     ) |> 
-    #     dplyr::filter(
-    #       stringr::str_detect(
-    #         string = Titulo,
-    #         pattern = stringr::str_remove(
-    #           string = unique(VEP_VarianteInput()$hgvsp),
-    #           pattern = "^.*?(?=p\\.)" # Todo lo que hay delante de p.
-    #         )
-    #       )
-    #     )
-    # ) |> unique()
     
   })
   
-  VEP_VarianteInput <- reactive({
+  VEPVarianteInputPte <- reactive({
     req(input$varianteEstudio)
     # https://rest.ensembl.org/documentation/info/vep_region_post
     
@@ -666,21 +634,68 @@ server <- function(input, output) {
           amino_acids, gene_symbol, protein_start, consequence_terms, 
           impact, hgvsp, hgvsc, blosum62, spliceai, transcript_id # transcript_id para el tooltip de la pista de los genes
         ) |> 
+        dplyr::mutate( # Esto porque en algunos hay dos y da error, por ejemplo en 22 44920488 rs114043304 A G
+          consequence_terms = paste0(unlist(consequence_terms), collapse = ", ")
+        ) |> 
         dplyr::mutate_at(
           vars(
             c(
               "amino_acids", "gene_symbol", "protein_start", "transcript_id", 
-              "consequence_terms", "impact", "hgvsp", "hgvsc", "blosum62"
+              "impact", "hgvsp", "hgvsc", "blosum62"
             )
           ),
           ~ unlist(.x)
         )
     )
     
-  })
+    
+    
+  }) # Mantengo lo que tenía de la consulta a VEP
+  
+  VEPVarianteInput <- reactiveVal() # Inicializo a NULL para que no se desencadene el programa
+  
+  observeEvent( # Si más de una opción genero un modal, si no, nada.
+    VEPVarianteInputPte(), {
+      if (nrow(VEPVarianteInputPte()) > 1) {
+        showModal(
+          modalDialog(
+            title = "Variante asociada a más de un gen",
+            radioButtons(
+              inputId = "genElegidoModal",
+              label = "Esta variante está presente en más de un gen. Selecciona cuál deseas visualizar:",
+              choices = VEPVarianteInputPte()$gene_symbol,
+              selected = VEPVarianteInputPte()$gene_symbol[1],
+              width = "100%"
+            ),
+            footer = actionButton(
+              inputId = "confirmarGenModal",
+              label = "Confirmar",
+              class = "btn-primary"
+            ),
+            easyClose = FALSE # Para obligar a elegir
+          )
+        )
+      } else {
+        VEPVarianteInput(VEPVarianteInputPte())
+      }
+    }
+  )
+  
+  observeEvent(
+    input$confirmarGenModal, {
+      # browser()
+      eleccion <- input$genElegidoModal
+      genElegido <- VEPVarianteInputPte() |> 
+        dplyr::filter(
+          gene_symbol == eleccion
+        )
+      VEPVarianteInput(genElegido)
+      removeModal()
+    }
+  )
   
   output$infoBoxVariante <- renderUI({
-    req(VEP_VarianteInput(), infoGosling())
+    req(VEPVarianteInput(), infoGosling())
     # browser()
     
     # Para saber las posibles consecuencias:
@@ -697,7 +712,7 @@ server <- function(input, output) {
         esVarianteEstudio, altura, granthamDistance
       ) |> 
       merge( # Añado la info de SpliceAI y BLOSUM62
-        VEP_VarianteInput() |> 
+        VEPVarianteInput() |> 
           dplyr::select(
             - input
           )
@@ -789,20 +804,27 @@ server <- function(input, output) {
     
     # Explicación BLOSUM62: https://bio.libretexts.org/Bookshelves/Cell_and_Molecular_Biology/Investigations_in_Molecular_Cell_Biology_(O'Connor)/09%3A_Protein_Conservation/9.05%3A_BLOSUM62_scoring_matrix_for_amino_acid_substitutions
     # Tb https://github.com/Ensembl/VEP_plugins/blob/release/116/Blosum62.pm
-    blosum <- info |> 
+    
+    # En algunas variantes no viene este info por ejemplo 22 19972976 rs114971216 C T 
+    # así que da error y se rompe, por eso compruebo y añado:
+    if ("blosum62" %in% names(info)) {
+      blosum <- info |> 
       dplyr::select(
         blosum62
       ) |> 
       dplyr::mutate(
         expl = ifelse(
           test = is.na(blosum62),
-          yes = "No aplica calcular la puntación de BLOSUM62",
+          yes = "No hay información sobre la puntación de BLOSUM62",
           no = paste0("Puntuación BLOSUM62: ", info$blosum62)
         )
       ) |> 
       dplyr::pull(
         expl
       )
+    } else {
+      blosum <- "No hay información sobre la puntación de BLOSUM62"
+    }
     
     value_box(
       title = "Información sobre la variante de estudio",
@@ -833,8 +855,9 @@ server <- function(input, output) {
   })
   
   VEP <- reactive({
-    req(eSummary())
-    # req(nrow(eSummary()) > 0) # Por si al filtrar se queda a 0
+    req(eSummary(), VEPVarianteInput()) # He tenido que añadir VEPVarianteInput() 
+    #  porque hay variantes en más de un gen para que coja el de la variante de etsudio, por ejemplo en 22 28742305 rs17885497 T C
+    
     # https://rest.ensembl.org/documentation/info/vep_hgvs_post
     # browser()
     
@@ -889,7 +912,7 @@ server <- function(input, output) {
       ) 
     )
     
-    VEP <- fromJSON(toJSON(httr::content(VEP)))
+    VEP <- fromJSON(toJSON(httr::content(VEP), auto_unbox = TRUE))
     
     data <- data.frame()
     
@@ -898,6 +921,9 @@ server <- function(input, output) {
         infoTranscript <- VEP$transcript_consequences[[i]] |> 
           dplyr::filter(
             mane == "MANE_Select"
+          ) |> 
+          dplyr::filter(
+            gene_symbol == VEPVarianteInput()$gene_symbol
           )
         
         # Como sólo está la info de los plugin en el caso de las variantes 
@@ -937,26 +963,11 @@ server <- function(input, output) {
                   ), # Para que se intercalen: https://stackoverflow.com/questions/50516915/interlacing-two-vectors
                   collapse = " "
                 )
-              ) |> 
-              dplyr::mutate_at(
-                vars(
-                  variablesSelecionadas[
-                    !(variablesSelecionadas %in% c("spliceai", "consequence_terms", "blosum62"))
-                  ]
-                ),
-                ~ unlist(.x)
               )
           )
         )
         
       }
-      data <- data |> 
-        dplyr::mutate(
-          blosum62 = purrr::map_dbl( # esto es porque había listas de NULL y si hacía unlist() se rompe porque elimina esas listas de NULL
-            blosum62,
-            ~ if (is.null(.x)) NA_real_ else as.numeric(.x)
-          )
-        )
     } # Para que no haga 1:0 en el for
     
     data <- merge(
@@ -976,13 +987,15 @@ server <- function(input, output) {
   })
   
   numExon <- reactive({
-    req(VEP_VarianteInput())
+    req(VEPVarianteInput())
+    
+    # https://rest.ensembl.org/documentation/info/lookup
     
     url <- paste0(
       "https://rest.ensembl.org/lookup/id/",
-      VEP_VarianteInput()$transcript_id, 
-      "?expand=1&content-type=application/json"
-    )
+      VEPVarianteInput()$transcript_id, 
+      "?expand=1&mane=1&content-type=application/json"
+    ) # Sólo transcrito MANE !!
     # browser()
     numExon <- GET(
       url = url,
@@ -994,9 +1007,13 @@ server <- function(input, output) {
     
     data.frame(
       chr = paste0("chr", numExon$seq_region_name),
-      start = numExon$start,
-      end = numExon$end,
-      strand = stringr::str_sub(numExon$strand, start = 1, end = 1),
+      start = unlist(numExon$Exon$start),
+      stop = unlist(numExon$Exon$end),
+      strand = ifelse(
+        test = numExon$strand == "1",
+        yes = "+",
+        no = "-"
+      ),
       gen = numExon$display_name,
       id = numExon$id,
       idExon = unlist(numExon$Exon$id),
@@ -1010,7 +1027,7 @@ server <- function(input, output) {
   # output$pruebas <- renderTable(numExonMANE())
   
   infoGosling <- reactive({
-    req(eSummary(), VEP(), VEP_VarianteInput())
+    req(eSummary(), VEP(), VEPVarianteInput())
     # browser()
     
     if(nrow(eSummary()) == 0 | nrow(VEP()) == 0) {
@@ -1030,12 +1047,12 @@ server <- function(input, output) {
         VEP()
       ) |> 
         dplyr::mutate(
-          esVarianteEstudio = hgvsc == unique(VEP_VarianteInput()$hgvsc)
+          esVarianteEstudio = hgvsc == unique(VEPVarianteInput()$hgvsc)
         )
     }
     
     if (is.null(info$esVarianteEstudio)) {
-      info <- VEP_VarianteInput() |> 
+      info <- VEPVarianteInput() |> 
         dplyr::mutate(
           Clasificacion = "Variante de estudio sin clasificación"
         ) |> 
@@ -1064,7 +1081,7 @@ server <- function(input, output) {
             dplyr::mutate(
               stop = as.numeric(stop)
             ),
-          VEP_VarianteInput() |> 
+          VEPVarianteInput() |> 
             dplyr::mutate(
               Clasificacion = "Variante de estudio sin clasificación"
             ) |> 
@@ -1193,7 +1210,7 @@ server <- function(input, output) {
           no = GoldStar
         )
       ) |> 
-      dplyr::mutate(
+      dplyr::mutate( # Ejemplo de esto en variante 1 173903934 rs5879 G A
         destacarVariante = ifelse(
           test = GoldStar %in% c("Tres", "Cuatro"),
           yes = 1,
@@ -1688,35 +1705,35 @@ server <- function(input, output) {
     # También, añadir por encima de la pista del lollipop una con los genes,
     # La he aislado del ejemplo de aquí: https://gosling.js.org/?example=SEMANTIC_ZOOM
     
-    # trackGen <- track_data(
-    #   url = "https://server.gosling-lang.org/api/v1/tileset_info/?d=gene-annotation",
-    #   type = "beddb",
-    #   genomicFields = list(
-    #     list(index = 1, name = "start"),
-    #     list(index = 2, name = "end")
-    #   ),
-    #   valueFields = list( # Esto para poder mostrarlo en el tooltip
-    #     list(index = 5, name = "strand", type = "nominal"),
-    #     list(index = 3, name = "name", type = "nominal"),
-    #     list(index = 8, name = "geneType", type = "nominal"),
-    #     list(index = 9, name = "geneDesc", type = "nominal")
-    #   ),
-    #   exonIntervalFields = list(
-    #     list(index = 12, name = "start"),
-    #     list(index = 13, name = "end")
-    #   )
-    # )
+    trackGen <- track_data(
+      url = "https://server.gosling-lang.org/api/v1/tileset_info/?d=gene-annotation",
+      type = "beddb",
+      genomicFields = list(
+        list(index = 1, name = "start"),
+        list(index = 2, name = "end")
+      ),
+      valueFields = list( # Esto para poder mostrarlo en el tooltip
+        list(index = 5, name = "strand", type = "nominal"),
+        list(index = 3, name = "name", type = "nominal"),
+        list(index = 8, name = "geneType", type = "nominal"),
+        list(index = 9, name = "geneDesc", type = "nominal")
+      ),
+      exonIntervalFields = list(
+        list(index = 12, name = "start"),
+        list(index = 13, name = "end")
+      )
+    )
     
-    # Como quieor que aparezca exón x de X, he tenido que hacer otra API y ahora
+    # Como quiero que aparezca exón x de X, he tenido que hacer otra API y ahora
     # configurar una pista personalizada
-    dataGen <- json_list()
-    browser()
-    for (i in 1:nrow(numExon)) {
-      data[[i]] <- as.list(numExon[i, ])
+    dataExon <- json_list()
+    # browser()
+    for (i in 1:nrow(numExon())) {
+      dataExon[[i]] <- as.list(numExon()[i, ])
     }
     
-    trackGen <- track_data(
-      values = dataGen,
+    trackExon <- track_data(
+      values = dataExon,
       type = "json",
       chromosomeField = "chr",
       genomicFields = c("start", "stop")
@@ -1742,7 +1759,8 @@ server <- function(input, output) {
       mark = "rect",
       x = visual_channel_x(
         field = "start", 
-        type = "genomic"
+        type = "genomic",
+        linkingId = "sync_gen"
       ),
       xe = visual_channel_x(
         field = "end", 
@@ -1758,7 +1776,7 @@ server <- function(input, output) {
       size = 7
     )
     
-    trackExones <- add_single_track(
+    trackExones <- add_single_track( # Para que me salgan todos los exones del genoma
       data = trackGen,
       dataTransform = track_data_transform(
         type = "filter", field = "type", oneOf = c("exon")
@@ -1766,11 +1784,33 @@ server <- function(input, output) {
       mark = "rect",
       x = visual_channel_x(
         field = "start", 
+        type = "genomic",
+        linkingId = "sync_gen"
+      ),
+      xe = visual_channel_x(
+        field = "end", 
+        type = "genomic"
+      ),
+      row = visual_channel_row(
+        field = "strand", 
+        type = "nominal",
+        domain = c("+", "-")
+      ),
+      color = "#7585FF",
+      opacity = 1,
+      size = 14 
+    )
+    
+    trackExonesInfo <- add_single_track( # Para que me salga la info del exon del gen de estudio
+      data = trackExon,
+      mark = "rect",
+      x = visual_channel_x(
+        field = "start", 
         type = "genomic", 
         linkingId = "sync_gen" # Esto lo tengo que añadir a todo lo de antes tb para que se alineen
       ),
       xe = visual_channel_x(
-        field = "end", 
+        field = "stop", 
         type = "genomic"
       ),
       row = visual_channel_row( # Sí que mantengo lo de las distintas líneas basándome en el sentido
@@ -1779,23 +1819,18 @@ server <- function(input, output) {
         domain = c("+", "-")
       ),
       color = "#7585FF", # Pero lo pongo siempre en azul
-      opacity = 0.75,
+      opacity = 1,
       size = 14,
       tooltip = visual_channel_tooltips(
         visual_channel_tooltip(
-          field = "name",
+          field = "gen",
           type = "nominal",
           alt = "Gen"
         ),
         visual_channel_tooltip(
-          field = "geneDesc",
+          field = "numExon",
           type = "nominal",
-          alt = "Descripción"
-        ),
-        visual_channel_tooltip(
-          field = "geneType",
-          type = "nominal",
-          alt = "Tipo"
+          alt = "Número de exón"
         )
       )
     )
@@ -1804,12 +1839,14 @@ server <- function(input, output) {
       component_id = "lollipop",
       composed_views = arrange_views(
         assembly = "hg38",
+        responsiveSize = list(width = TRUE, height = FALSE),
         views = list(
           compose_view(
             multi = TRUE,
             layout = "linear",
             alignment = "overlay",
-            tracks = list(trackIntrones, trackExones),
+            linkingId = "sync_gen",
+            tracks = list(trackIntrones, trackExones, trackExonesInfo),
             xDomain = list(
               chromosome = infoGosling()$chr[
                 infoGosling()$esVarianteEstudio == TRUE
@@ -1831,6 +1868,7 @@ server <- function(input, output) {
             multi = TRUE,
             layout = "linear",
             alignment = "overlay",
+            linkingId = "sync_gen",
             tracks = list(track_lineas, trackLineaVarianteEstudio, track_puntos),
             xDomain = list(
               chromosome = infoGosling()$chr[
