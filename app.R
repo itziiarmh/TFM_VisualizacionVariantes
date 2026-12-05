@@ -61,7 +61,8 @@ diccionarioClasifiacionVariantes <- data.frame(
     "Pathogenic/Likely pathogenic/Pathogenic, low penetrance",
     "Pathogenic/Likely pathogenic/Likely pathogenic, low penetrance",
     "Benign, association",
-    "Uncertain significance/VUS-high"
+    "Uncertain significance/VUS-high",
+    "Variante de estudio sin clasificación" # Esta no está en SpadaHC peor la añado para que no se pierda en el merge
   ),
   key = c(
     "Variante benigna",
@@ -103,13 +104,14 @@ diccionarioClasifiacionVariantes <- data.frame(
     "Variante probablemente patogénica",
     "Variante probablemente patogénica",
     "Variante benigna",
-    "Variante de significado clínico desconocido"
+    "Variante de significado clínico desconocido",
+    "Variante de estudio sin clasificación"
   ),
   altura = c(
     4, 4, 2, 2, 2, 0, 0, 0, 0, -2,
     -2, -2, -4, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, -2, 0, 0,
-    -2, 2, -2, 2, 4, 0, -2, -2, 4, 0
+    -2, 2, -2, 2, 4, 0, -2, -2, 4, 0, 0
   ),
   color = c(
     "#A2CD5A", "#A2CD5A", "#CAFF70", "#CAFF70", "#CAFF70", "#CDAF95", 
@@ -119,7 +121,7 @@ diccionarioClasifiacionVariantes <- data.frame(
     "#CDAF95", "#CDAF95", "#EE9572", "#CDAF95", "#EE9572", "#EE9572", 
     "#EE9572", "#FF4040", "#EE9572", "#EE9572",
     "#FF4040", "#CAFF70", "#FF4040", "#CAFF70", "#A2CD5A", "#CDAF95", 
-    "#FF4040", "#FF4040", "#A2CD5A", "#FFA07A"
+    "#FF4040", "#FF4040", "#A2CD5A", "#FFA07A", "#EED2EE"
   )
 )
 
@@ -170,6 +172,7 @@ ui <- page_sidebar(
         uiOutput( # Información relativa a la variante de estudio
           outputId = "infoBoxVariante"
         )
+        # tableOutput("pruebas")
       ),
       #### Card variante ####
       #### Card filtros ####
@@ -661,12 +664,12 @@ server <- function(input, output) {
       infoTranscript |> 
         dplyr::select(
           amino_acids, gene_symbol, protein_start, consequence_terms, 
-          impact, hgvsp, hgvsc, blosum62, spliceai
+          impact, hgvsp, hgvsc, blosum62, spliceai, transcript_id # transcript_id para el tooltip de la pista de los genes
         ) |> 
         dplyr::mutate_at(
           vars(
             c(
-              "amino_acids", "gene_symbol", "protein_start", 
+              "amino_acids", "gene_symbol", "protein_start", "transcript_id", 
               "consequence_terms", "impact", "hgvsp", "hgvsc", "blosum62"
             )
           ),
@@ -691,7 +694,7 @@ server <- function(input, output) {
         Clasificacion, input, ReviewStatus, ID, Titulo, chr, start, stop, 
         molecularConsequence, GoldStar, gene_symbol, amino_acids, 
         protein_start, consequence_terms, impact, hgvsp, hgvsc, 
-        esVarianteEstudio, altura
+        esVarianteEstudio, altura, granthamDistance
       ) |> 
       merge( # Añado la info de SpliceAI y BLOSUM62
         VEP_VarianteInput() |> 
@@ -801,7 +804,6 @@ server <- function(input, output) {
         expl
       )
     
-    
     value_box(
       title = "Información sobre la variante de estudio",
       p(
@@ -820,7 +822,8 @@ server <- function(input, output) {
       ),
       p(clinVar),
       p(spliceAI),
-      p(blosum)
+      p(blosum),
+      p(paste0("Distancia de Grantham: ", info$granthamDistance))
       # value = paste0(
       #   clasificacion, "\n", hgvsc, "\n", hgvsp, "\n", clinVar
       # )
@@ -971,10 +974,40 @@ server <- function(input, output) {
     data
     
   })
+  
+  numExon <- reactive({
+    req(VEP_VarianteInput())
+    
+    url <- paste0(
+      "https://rest.ensembl.org/lookup/id/",
+      VEP_VarianteInput()$transcript_id, 
+      "?expand=1&content-type=application/json"
+    )
+    # browser()
+    numExon <- GET(
+      url = url,
+      content_type("application/json"), 
+      accept("application/json")
+    )
+    
+    numExon <- fromJSON(toJSON(httr::content(numExon)))
+    
+    data.frame(
+      chr = paste0("chr", numExon$seq_region_name),
+      start = numExon$start,
+      end = numExon$end,
+      strand = stringr::str_sub(numExon$strand, start = 1, end = 1),
+      gen = numExon$display_name,
+      id = numExon$id,
+      idExon = unlist(numExon$Exon$id),
+      numExon = paste0("Exón ", 1:nrow(numExon$Exon), " de ", nrow(numExon$Exon))
+    )
+    
+  })
   #### APIs ####
   
   #### Montar el gráfico ####
-  # output$pruebas <- renderTable(VEP_VarianteInput())
+  # output$pruebas <- renderTable(numExonMANE())
   
   infoGosling <- reactive({
     req(eSummary(), VEP(), VEP_VarianteInput())
@@ -1106,12 +1139,41 @@ server <- function(input, output) {
         diccionarioClasifiacionVariantes,
         by.x = "Clasificacion",
         by.y = "term"
-      )
+      ) |> 
+      dplyr::rowwise() |>
+      dplyr::mutate( # https://cran.r-project.org/web/packages/grantham/grantham.pdf
+        granthamDistance = ifelse(
+          test = stringr::str_detect(
+            consequence_terms, pattern = "missense_variant" # Porque puede ser eso y más cosas
+          ),
+          yes = grantham_distance(
+            x = as_three_letter(
+              stringr::str_split_i(amino_acids, pattern = "/", i = 1) |> 
+                stringr::str_split(pattern = "") |> unlist() # En caso de que haya más de una letra, que se haga un vector con las letras
+            ),
+            y = as_three_letter(
+              stringr::str_split_i(amino_acids, pattern = "/", i = 2) |> 
+                stringr::str_split(pattern = "") |> unlist()
+            )
+          ) |> 
+            dplyr::mutate(
+              expl = paste0(x," → ", y, ": ", d)
+            ) |> 
+            dplyr::pull(
+              expl
+            ) |> 
+            paste0(
+              collapse = ", "
+            ),
+          no = "No aplica"
+        )
+      ) |> 
+      dplyr::ungroup()
     
   })
   
   output$graficoLollipop <- renderGosling({
-    req(infoGosling())
+    req(infoGosling(), numExon())
     # browser()
     infoMod <- infoGosling() |> 
       dplyr::mutate(
@@ -1230,22 +1292,47 @@ server <- function(input, output) {
       data = track,
       mark = "bar",
       opacity = 0.75,
-      x = visual_channel_x(field = "start", type = "genomic"),
+      x = visual_channel_x(
+        field = "start", 
+        type = "genomic",
+        axis = "none"
+      ),
       y = visual_channel_y(
         field = "altura", 
         type = "quantitative",
         domain = c(-5, 6),
         axis = "none"
       ),
-      color = visual_channel_color(
-        field = "esVarianteEstudio",
-        type = "nominal",
-        domain = c("TRUE", "FALSE"),
-        legend = FALSE,
-        range = c("#030303", "#A6A6A6")
-      ),
+      color = visual_channel_color(value = "#A6A6A6"),
       size = 2.5
-    ) 
+    )
+    
+    # La variante de estudio con la barra en negro:
+    # Lo he tenido que hacer así porque si hacía la distinción en visual_channel_color()
+    # me lo apilaba todo en una misma línea, se liaba.
+    trackLineaVarianteEstudio <- add_single_track(
+      data = track,
+      dataTransform = track_data_transform( # Esto es para filtrar dentro de la función
+        type = "filter",
+        field = "esVarianteEstudio",
+        oneOf = c("TRUE")
+      ),
+      mark = "bar",
+      opacity = 0.75,
+      x = visual_channel_x(
+        field = "start", 
+        type = "genomic",
+        axis = "none"
+      ),
+      y = visual_channel_y(
+        field = "altura", 
+        type = "quantitative",
+        domain = c(-5, 6),
+        axis = "none"
+      ),
+      color = visual_channel_color(value = "#030303"),
+      size = 3.5
+    )
     # browser()
     
     if ("deltaScore" %in% names(infoMod)) {
@@ -1254,7 +1341,12 @@ server <- function(input, output) {
         track_puntos <- add_single_track(
           data = track,
           mark = "point",
-          x = visual_channel_x(field = "start", type = "genomic"),
+          x = visual_channel_x(
+            field = "start", 
+            type = "genomic", 
+            linkingId = "sync_gen",
+            axis = "none"
+          ),
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
@@ -1262,7 +1354,7 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "Clasificacion",
+            field = "key",
             type = "nominal",
             domain = c(
               "Variante benigna", "Variante probablemente benigna",
@@ -1327,6 +1419,11 @@ server <- function(input, output) {
               field = "blosumChar",
               type = "nominal",
               alt = "Puntuación BLOSUM62"
+            ),
+            visual_channel_tooltip(
+              field = "granthamDistance",
+              type = "nominal",
+              alt = "Distancia de Grantham"
             )
           )
         )
@@ -1335,7 +1432,12 @@ server <- function(input, output) {
         track_puntos <- add_single_track(
           data = track,
           mark = "point",
-          x = visual_channel_x(field = "start", type = "genomic"),
+          x = visual_channel_x(
+            field = "start", 
+            type = "genomic", 
+            linkingId = "sync_gen",
+            axis = "none"
+          ),
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
@@ -1343,7 +1445,7 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "Clasificacion",
+            field = "key",
             type = "nominal",
             domain = c(
               "Variante benigna", "Variante probablemente benigna",
@@ -1403,6 +1505,11 @@ server <- function(input, output) {
               field = "deltaScore",
               type = "nominal",
               alt = "Delta Score"
+            ),
+            visual_channel_tooltip(
+              field = "granthamDistance",
+              type = "nominal",
+              alt = "Distancia de Grantham"
             )
           )
         )
@@ -1413,7 +1520,12 @@ server <- function(input, output) {
         track_puntos <- add_single_track(
           data = track,
           mark = "point",
-          x = visual_channel_x(field = "start", type = "genomic"),
+          x = visual_channel_x(
+            field = "start", 
+            type = "genomic", 
+            linkingId = "sync_gen",
+            axis = "none"
+          ),
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
@@ -1421,7 +1533,7 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "Clasificacion",
+            field = "key",
             type = "nominal",
             domain = c(
               "Variante benigna", "Variante probablemente benigna",
@@ -1481,6 +1593,11 @@ server <- function(input, output) {
               field = "blosumChar",
               type = "nominal",
               alt = "Puntuación BLOSUM62"
+            ),
+            visual_channel_tooltip(
+              field = "granthamDistance",
+              type = "nominal",
+              alt = "Distancia de Grantham"
             )
           )
         )
@@ -1489,7 +1606,12 @@ server <- function(input, output) {
         track_puntos <- add_single_track(
           data = track,
           mark = "point",
-          x = visual_channel_x(field = "start", type = "genomic"),
+          x = visual_channel_x(
+            field = "start", 
+            type = "genomic", 
+            linkingId = "sync_gen",
+            axis = "none"
+          ),
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
@@ -1497,7 +1619,7 @@ server <- function(input, output) {
             axis = "none"
           ),
           color = visual_channel_color( # Adaptado del propio ejemplo de visual_channel_color, en concreto view2_track3_color 
-            field = "Clasificacion",
+            field = "key",
             type = "nominal",
             domain = c(
               "Variante benigna", "Variante probablemente benigna",
@@ -1552,11 +1674,131 @@ server <- function(input, output) {
               field = "consequence_terms",
               type = "nominal",
               alt = "Consecuencia"
+            ),
+            visual_channel_tooltip(
+              field = "granthamDistance",
+              type = "nominal",
+              alt = "Distancia de Grantham"
             )
           )
         )
       }
     }
+    
+    # También, añadir por encima de la pista del lollipop una con los genes,
+    # La he aislado del ejemplo de aquí: https://gosling.js.org/?example=SEMANTIC_ZOOM
+    
+    # trackGen <- track_data(
+    #   url = "https://server.gosling-lang.org/api/v1/tileset_info/?d=gene-annotation",
+    #   type = "beddb",
+    #   genomicFields = list(
+    #     list(index = 1, name = "start"),
+    #     list(index = 2, name = "end")
+    #   ),
+    #   valueFields = list( # Esto para poder mostrarlo en el tooltip
+    #     list(index = 5, name = "strand", type = "nominal"),
+    #     list(index = 3, name = "name", type = "nominal"),
+    #     list(index = 8, name = "geneType", type = "nominal"),
+    #     list(index = 9, name = "geneDesc", type = "nominal")
+    #   ),
+    #   exonIntervalFields = list(
+    #     list(index = 12, name = "start"),
+    #     list(index = 13, name = "end")
+    #   )
+    # )
+    
+    # Como quieor que aparezca exón x de X, he tenido que hacer otra API y ahora
+    # configurar una pista personalizada
+    dataGen <- json_list()
+    browser()
+    for (i in 1:nrow(numExon)) {
+      data[[i]] <- as.list(numExon[i, ])
+    }
+    
+    trackGen <- track_data(
+      values = dataGen,
+      type = "json",
+      chromosomeField = "chr",
+      genomicFields = c("start", "stop")
+    )
+    
+    # No voy a poner los triángulos de las direcciones ni el nombre, sólo los 
+    # bloques de los exones así que uso el trozo:
+    # {
+    #   "dataTransform": [
+    #     {"type": "filter", "field": "type", "oneOf": ["exon"]}
+    #   ],
+    #   "mark": "rect",
+    #   "x": {"field": "start", "type": "genomic"},
+    #   "size": {"value": 15},
+    #   "xe": {"field": "end", "type": "genomic"}
+    # }
+    
+    trackIntrones <- add_single_track(
+      data = trackGen,
+      dataTransform = track_data_transform(
+        type = "filter", field = "type", oneOf = c("gene")
+      ),
+      mark = "rect",
+      x = visual_channel_x(
+        field = "start", 
+        type = "genomic"
+      ),
+      xe = visual_channel_x(
+        field = "end", 
+        type = "genomic"
+      ),
+      row = visual_channel_row(
+        field = "strand", 
+        type = "nominal",
+        domain = c("+", "-")
+      ),
+      color = "#7585FF",
+      opacity = 0.75,
+      size = 7
+    )
+    
+    trackExones <- add_single_track(
+      data = trackGen,
+      dataTransform = track_data_transform(
+        type = "filter", field = "type", oneOf = c("exon")
+      ),
+      mark = "rect",
+      x = visual_channel_x(
+        field = "start", 
+        type = "genomic", 
+        linkingId = "sync_gen" # Esto lo tengo que añadir a todo lo de antes tb para que se alineen
+      ),
+      xe = visual_channel_x(
+        field = "end", 
+        type = "genomic"
+      ),
+      row = visual_channel_row( # Sí que mantengo lo de las distintas líneas basándome en el sentido
+        field = "strand", 
+        type = "nominal",
+        domain = c("+", "-")
+      ),
+      color = "#7585FF", # Pero lo pongo siempre en azul
+      opacity = 0.75,
+      size = 14,
+      tooltip = visual_channel_tooltips(
+        visual_channel_tooltip(
+          field = "name",
+          type = "nominal",
+          alt = "Gen"
+        ),
+        visual_channel_tooltip(
+          field = "geneDesc",
+          type = "nominal",
+          alt = "Descripción"
+        ),
+        visual_channel_tooltip(
+          field = "geneType",
+          type = "nominal",
+          alt = "Tipo"
+        )
+      )
+    )
     
     gosling(
       component_id = "lollipop",
@@ -1567,7 +1809,7 @@ server <- function(input, output) {
             multi = TRUE,
             layout = "linear",
             alignment = "overlay",
-            tracks = list(track_lineas, track_puntos),
+            tracks = list(trackIntrones, trackExones),
             xDomain = list(
               chromosome = infoGosling()$chr[
                 infoGosling()$esVarianteEstudio == TRUE
@@ -1583,9 +1825,32 @@ server <- function(input, output) {
             ),
             # centerRadius = 0,
             width = 1700,
-            height = 300
+            height = 50
+          ),
+          compose_view(
+            multi = TRUE,
+            layout = "linear",
+            alignment = "overlay",
+            tracks = list(track_lineas, trackLineaVarianteEstudio, track_puntos),
+            xDomain = list(
+              chromosome = infoGosling()$chr[
+                infoGosling()$esVarianteEstudio == TRUE
+              ],
+              interval = c(
+                infoGosling()$start[
+                  infoGosling()$esVarianteEstudio == TRUE
+                ] - 75, # Precalculadas +-300 pb -> Aquí 20? O cuántas
+                infoGosling()$start[
+                  infoGosling()$esVarianteEstudio == TRUE
+                ] + 75
+              )
+            ),
+            # centerRadius = 0,
+            width = 1700,
+            height = 250
           )
         ),
+        arrangement = "vertical",
         listify = FALSE
       )
     )
