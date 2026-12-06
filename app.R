@@ -163,16 +163,27 @@ ui <- page_sidebar(
       layout_columns(
       #### Card variante ####
       card( # Introducir la variante de estudio
-        textInput(
-          inputId = "varianteEstudio",
-          label = "Introduce tu variante de estudio",
-          width = "100%",
-          placeholder = "Formato: Cromosoma Posición ID Referencia Alternativa"
+        fluidRow(
+          searchInput(
+            inputId = "varianteEstudio",
+            label = "Introduce tu variante de estudio",
+            width = "75%",
+            placeholder = "Formato: Chr Posición ID Referencia Alternativa",
+            btnSearch = icon("magnifying-glass")
+          ),
+          searchInput(
+            inputId = "numBases",
+            label = "±pb alrededor:",
+            inputType = "numeric",
+            value = 75,
+            width = "25%",
+            btnSearch = icon("magnifying-glass-chart")
+          )
         ),
+        
         uiOutput( # Información relativa a la variante de estudio
           outputId = "infoBoxVariante"
         )
-        # tableOutput("pruebas")
       ),
       #### Card variante ####
       #### Card filtros ####
@@ -350,8 +361,9 @@ ui <- page_sidebar(
             "Variante probablemente patogénica", "Variante patogénica", "Otros"
           )
         )
+        
       ),
-      col_widths = c(4, 8),
+      col_widths = c(5, 7),
       max_height = "400px"
     ),
     #### Card filtros ####
@@ -416,7 +428,8 @@ server <- function(input, output) {
   # Rellenar textInput en caso de que se elija mediante VCF crudo
   observeEvent(
     input$varianteVCFSelect,
-    updateTextInput(
+    updateSearchInput(
+      session = getDefaultReactiveDomain(), # LA que viene por defecto en, por ejemplo, updateTextInput()
       inputId = "varianteEstudio",
       value = input$varianteVCFSelect
     )
@@ -432,34 +445,19 @@ server <- function(input, output) {
 
   # Que sean 5 elementos
   iv$add_rule("varianteEstudio", function(value) {
-    if (length(stringr::str_split_1(
-      string = input$varianteEstudio,
-      pattern = " "
-    )) != 5) {
+    partesVariante <- stringr::str_split_1(trimws(value), pattern = "\\s+")
+    if (length(partesVariante) != 5) {
       "El formato en el que ha sido introducida la variante no es válido"
     }
-  })
-  # Lo de function lo he cogido de https://rstudio.github.io/shinyvalidate/articles/shinyvalidate.html
+  }) # Lo de function lo he cogido de https://rstudio.github.io/shinyvalidate/articles/shinyvalidate.html
 
   # Que existe en el genoma, para tener la referencia se usa una API a VEP
   iv$add_rule("varianteEstudio", function(value) {
-
-    chr <- paste0(
-      "chr",
-      stringr::str_split_1(
-        string = input$varianteEstudio,
-        pattern = " "
-      )[1]
-    )
-    pos <- stringr::str_split_1(
-      string = input$varianteEstudio,
-      pattern = " "
-    )[2]
+    partesVariante <- stringr::str_split_1(trimws(value), pattern = "\\s+")
     
-    ref <- stringr::str_split_1(
-      string = input$varianteEstudio,
-      pattern = " "
-    )[4]
+    chr <- paste0("chr", partesVariante[1])
+    pos <- partesVariante[2]
+    ref <- partesVariante[4]
 
     refAPI <- httr::content(
       httr::GET(
@@ -476,24 +474,51 @@ server <- function(input, output) {
       "El cromosoma o la posición introducida no son congruentes con el genoma de referencia"
     } else {
       if (ref != refAPI) {
-        "La posición introducida no corresponde con el aminoácido de referencia"
+        "La posición introducida no corresponde con el nucleótido de referencia"
       }
     }
   })
 
-  # Que se muestren los avisos en tiempo real:
-  iv$enable()
+  # Para que sea NULL si no es válida porque rompe el renderizado el FALSE:
+  varianteActiva <- reactiveVal(NULL)
+  
+  observeEvent(input$varianteEstudio_search, { # Observa que se toca el botón de buscar!!
+    if (!iv$is_valid()) {
+      iv$enable() # Muestra los avisos
+      return()    # No sigo ejecutando
+    }
+    
+    # VEPVarianteInput(NULL)
+    varianteActiva(trimws(input$varianteEstudio))
+  })
+  
+  # Basándome en lo anterior, voy a verificar que el número de bases es válido (postivo) y si no lo es, +-75pb:
+  basesValidas <- reactiveVal("75") # Parto de 75
+  observeEvent(input$numBases_search, { # Observa que se toca el botón de buscar!!
+    # browser()
+    if (is.na(as.numeric(input$numBases)) | as.numeric(input$numBases) <= 0) {
+      updateSearchInput(
+        session = getDefaultReactiveDomain(), # La que viene por defecto en, por ejemplo, updateTextInput()
+        inputId = "numBases",
+        value = "75"
+      )
+      basesValidas("75")    # Inicializo a 75
+      
+    }
+    
+    if (as.numeric(input$numBases) > 1500) {
+      updateSearchInput(
+        session = getDefaultReactiveDomain(), # La que viene por defecto en, por ejemplo, updateTextInput()
+        inputId = "numBases",
+        value = "75"
+      )
+      basesValidas("75")    # Inicializo a 75
 
-  # # Para que sea NULL si no es válida porque rompe el renderizado el FALSE:
-  # varianteValida <- reactiveVal("")
-  # 
-  # observe({
-  #   if (input$varianteEstudio != "" & iv$is_valid()) {
-  #     varianteValida(input$varianteEstudio)
-  #   } else {
-  #     varianteValida("")
-  #   }
-  # })
+    }
+    
+    basesValidas(input$numBases)
+  })
+  
   
   #### APIs ####
   # La cosa es que tú primero buscas con eSearch el ID de las variantes que hay  
@@ -501,21 +526,23 @@ server <- function(input, output) {
   # clasificación de la patogeneidad:
   
   IDs_eSearch <- reactive({
-    req(input$varianteEstudio)
+    req(VEPVarianteInput(), basesValidas()) # Lo hago depender de esto en vez de del input porque al renderizar se rompía en caso de error, así mantiene todo de la anterior hasta hacer las comprobaciones
     
-    varianteEstudio <- input$varianteEstudio |> 
+    varianteEstudio <- VEPVarianteInput()$input[1] |> 
       stringr::str_split(
         pattern = " "
       )
     
+    numBases <- as.numeric(basesValidas())
+    # browser()
     esearch <- POST(
       url = paste0(
         "http://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=clinvar&",
         "term=",
         varianteEstudio[[1]][1],
         "[chr]+AND+",
-        varianteEstudio[[1]][2] |> as.numeric() - 300, ":",
-        varianteEstudio[[1]][2] |> as.numeric() + 300,
+        varianteEstudio[[1]][2] |> as.numeric() - numBases, ":",
+        varianteEstudio[[1]][2] |> as.numeric() + numBases,
         "[chrpos]&retmode=json"
       ),
       content_type("application/json"), 
@@ -594,8 +621,10 @@ server <- function(input, output) {
   })
   
   VEPVarianteInputPte <- reactive({
-    req(input$varianteEstudio)
+    req(varianteActiva())
     # https://rest.ensembl.org/documentation/info/vep_region_post
+    
+    # VEPVarianteInput(NULL) # Vuelvo a inicializar siempre a NULL hasta hacer las comprobaciones
     
     url <- "https://rest.ensembl.org/vep/human/region?hgvs=1&mane=1&SpliceAI=2&Blosum62=1"
     # browser()
@@ -603,7 +632,7 @@ server <- function(input, output) {
       url = url,
       content_type("application/json"), 
       accept("application/json"), 
-      body = paste0('{ "variants" : ["', input$varianteEstudio, '"] }') 
+      body = paste0('{ "variants" : ["', varianteActiva(), '"] }') 
     )
     
     VEP <- fromJSON(toJSON(httr::content(VEP)))
@@ -635,7 +664,9 @@ server <- function(input, output) {
           impact, hgvsp, hgvsc, blosum62, spliceai, transcript_id # transcript_id para el tooltip de la pista de los genes
         ) |> 
         dplyr::mutate( # Esto porque en algunos hay dos y da error, por ejemplo en 22 44920488 rs114043304 A G
-          consequence_terms = paste0(unlist(consequence_terms), collapse = ", ")
+          consequence_terms = sapply(
+            consequence_terms, paste0, collapse = ", ", USE.NAMES = FALSE
+          )
         ) |> 
         dplyr::mutate_at(
           vars(
@@ -780,23 +811,28 @@ server <- function(input, output) {
     # SpliceAI: https://github.com/Ensembl/VEP_plugins/blob/release/116/SpliceAI.pm
     # browser()
     
-    spliceAI <- paste0(
-      "Delta score: ",
-      info$spliceai |> 
-        dplyr::select(
-          DS_AG, DS_AL, DS_DG, DS_DL
-        ) |> unlist() |> max(),
-      " con ",
-      Map( # Esto de aquí: https://stackoverflow.com/questions/41684421/pasting-the-column-name-to-each-value-of-a-dataframe-in-r
-        paste, 
-        c("DS_AG", "DS_AL", "DS_DG", "DS_DL"),  
+    if (nrow(info$spliceai) > 0) {
+      spliceAI <- paste0(
+        "Delta score: ",
         info$spliceai |> 
           dplyr::select(
             DS_AG, DS_AL, DS_DG, DS_DL
-          ) |> unlist(),
-        sep = ": "
-      ) |> paste0(collapse = "; ")
-    )
+          ) |> unlist() |> max(),
+        " con ",
+        Map( # Esto de aquí: https://stackoverflow.com/questions/41684421/pasting-the-column-name-to-each-value-of-a-dataframe-in-r
+          paste, 
+          c("DS_AG", "DS_AL", "DS_DG", "DS_DL"),  
+          info$spliceai |> 
+            dplyr::select(
+              DS_AG, DS_AL, DS_DG, DS_DL
+            ) |> unlist(),
+          sep = ": "
+        ) |> paste0(collapse = "; ")
+      )
+    } else { # Ocurre que no hay info en, por ejemplo, 22 19971306 rs5993890 G A
+      spliceAI <- "Delta score: No disponible"
+    }
+    
     # Delta score of a variant, defined as the maximum of (DS_AG, DS_AL, DS_DG, DS_DL), 
     # ranges from 0 to 1 and can be interpreted as the probability of the variant being 
     # splice-altering.
@@ -846,10 +882,6 @@ server <- function(input, output) {
       p(spliceAI),
       p(blosum),
       p(paste0("Distancia de Grantham: ", info$granthamDistance))
-      # value = paste0(
-      #   clasificacion, "\n", hgvsc, "\n", hgvsp, "\n", clinVar
-      # )
-      
     )
     
   })
@@ -1024,8 +1056,6 @@ server <- function(input, output) {
   #### APIs ####
   
   #### Montar el gráfico ####
-  # output$pruebas <- renderTable(numExonMANE())
-  
   infoGosling <- reactive({
     req(eSummary(), VEP(), VEPVarianteInput())
     # browser()
@@ -1190,7 +1220,7 @@ server <- function(input, output) {
   })
   
   output$graficoLollipop <- renderGosling({
-    req(infoGosling(), numExon())
+    req(infoGosling(), numExon(), basesValidas())
     # browser()
     infoMod <- infoGosling() |> 
       dplyr::mutate(
@@ -1835,6 +1865,8 @@ server <- function(input, output) {
       )
     )
     
+    numBases <- as.numeric(basesValidas())
+    
     gosling(
       component_id = "lollipop",
       composed_views = arrange_views(
@@ -1845,7 +1877,7 @@ server <- function(input, output) {
             multi = TRUE,
             layout = "linear",
             alignment = "overlay",
-            linkingId = "sync_gen",
+            static = TRUE,
             tracks = list(trackIntrones, trackExones, trackExonesInfo),
             xDomain = list(
               chromosome = infoGosling()$chr[
@@ -1854,10 +1886,10 @@ server <- function(input, output) {
               interval = c(
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] - 75, # Precalculadas +-300 pb -> Aquí 20? O cuántas
+                ] - numBases, # Precalculadas +-300 pb -> Aquí 20? O cuántas
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] + 75
+                ] + numBases
               )
             ),
             # centerRadius = 0,
@@ -1868,7 +1900,7 @@ server <- function(input, output) {
             multi = TRUE,
             layout = "linear",
             alignment = "overlay",
-            linkingId = "sync_gen",
+            static = TRUE,
             tracks = list(track_lineas, trackLineaVarianteEstudio, track_puntos),
             xDomain = list(
               chromosome = infoGosling()$chr[
@@ -1877,10 +1909,10 @@ server <- function(input, output) {
               interval = c(
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] - 75, # Precalculadas +-300 pb -> Aquí 20? O cuántas
+                ] - numBases, # Precalculadas +-300 pb -> Aquí 20? O cuántas
                 infoGosling()$start[
                   infoGosling()$esVarianteEstudio == TRUE
-                ] + 75
+                ] + numBases
               )
             ),
             # centerRadius = 0,
