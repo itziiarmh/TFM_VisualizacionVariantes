@@ -503,18 +503,18 @@ server <- function(input, output) {
         value = "75"
       )
       basesValidas("75")    # Inicializo a 75
-      
+      return()
     }
     
-    if (as.numeric(input$numBases) > 1500) {
-      updateSearchInput(
-        session = getDefaultReactiveDomain(), # La que viene por defecto en, por ejemplo, updateTextInput()
-        inputId = "numBases",
-        value = "75"
-      )
-      basesValidas("75")    # Inicializo a 75
-
-    }
+    # if (as.numeric(input$numBases) > 1500) {
+    #   updateSearchInput(
+    #     session = getDefaultReactiveDomain(), # La que viene por defecto en, por ejemplo, updateTextInput()
+    #     inputId = "numBases",
+    #     value = "75"
+    #   )
+    #   basesValidas("75")    # Inicializo a 75
+    #   return()
+    # }
     
     basesValidas(input$numBases)
   })
@@ -690,10 +690,10 @@ server <- function(input, output) {
       if (nrow(VEPVarianteInputPte()) > 1) {
         showModal(
           modalDialog(
-            title = "Variante asociada a más de un gen",
+            title = "Variante asociada a más de un gen. Selecciona cuál deseas visualizar:",
             radioButtons(
               inputId = "genElegidoModal",
-              label = "Esta variante está presente en más de un gen. Selecciona cuál deseas visualizar:",
+              label = "",
               choices = VEPVarianteInputPte()$gene_symbol,
               selected = VEPVarianteInputPte()$gene_symbol[1],
               width = "100%"
@@ -703,6 +703,7 @@ server <- function(input, output) {
               label = "Confirmar",
               class = "btn-primary"
             ),
+            size = "m",
             easyClose = FALSE # Para obligar a elegir
           )
         )
