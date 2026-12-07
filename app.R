@@ -543,7 +543,7 @@ server <- function(input, output) {
         "[chr]+AND+",
         varianteEstudio[[1]][2] |> as.numeric() - numBases, ":",
         varianteEstudio[[1]][2] |> as.numeric() + numBases,
-        "[chrpos]&retmode=json"
+        "[chrpos]&retmax=500&retmode=json"
       ),
       content_type("application/json"), 
       accept("application/json")
