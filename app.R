@@ -180,9 +180,12 @@ ui <- page_sidebar(
             btnSearch = icon("magnifying-glass-chart")
           )
         ),
-        
-        uiOutput( # Información relativa a la variante de estudio
-          outputId = "infoBoxVariante"
+        textOutput(
+          outputId = "tituloVarEstudio",
+          inline = TRUE
+        ),
+        tableOutput( # Información relativa a la variante de estudio
+          outputId = "infoTableVariante"
         )
       ),
       #### Card variante ####
@@ -222,14 +225,14 @@ ui <- page_sidebar(
               color: #C1CDCD;
             }
           
-          /* Que cuando se activen sí sean amarillas: */
+          /* Que cuando se activen sí sean negras: */
             #starClinVar .btn.active,
             #starClinVar .btn:hover,
             #starClinVar .btn-check:checked + .btn {
               background-color: transparent;
-              border-color: #FFD700;
+              border-color: #000000;
               box-shadow: none;
-              color: #FFD700;
+              color: #000000;
             }
           
           /* Quitar el cuadrado del fondo de la clasificación y el borde: */
@@ -303,6 +306,18 @@ ui <- page_sidebar(
           #selectClasificacion7:checked + label.btn,
           label.btn[for='selectClasificacion7']:hover {
             background-color: rgba(205, 175, 149, 0.35) !important;
+          }
+          
+          
+          /* Ajustes en la tabla de la info de la variante de estudio */
+          /*Letra más pequeña */
+          #infoTableVariante table {
+            font-size: 11px;
+          }
+          
+          /*Segunda columna en negrita como en el tooltip */
+          #infoTableVariante table td:nth-child(2) {
+            font-weigth: bold; !important;
           }
             
           "))
@@ -543,7 +558,7 @@ server <- function(input, output) {
         "[chr]+AND+",
         varianteEstudio[[1]][2] |> as.numeric() - numBases, ":",
         varianteEstudio[[1]][2] |> as.numeric() + numBases,
-        "[chrpos]&retmax=500&retmode=json"
+        "[chrpos]&retmax=200&retmode=json"
       ),
       content_type("application/json"), 
       accept("application/json")
@@ -569,7 +584,7 @@ server <- function(input, output) {
     
     dicc_RS_GS <- data.frame(
       GoldStar = c(
-        "Cuatro", "Tres", "Dos", "Una", "Una", "Cero", "Cero", "Cero"
+        "★★★★", "★★★", "★★", "★", "★", "-", "-", "-"
       ),
       GoldStarN = c(4, 3, 2, 1, 1, 0, 0, 0),
       ReviewStatus = c(
@@ -726,7 +741,7 @@ server <- function(input, output) {
     }
   )
   
-  output$infoBoxVariante <- renderUI({
+  infoBoxVariante <- reactive({
     req(VEPVarianteInput(), infoGosling())
     # browser()
     
@@ -748,6 +763,12 @@ server <- function(input, output) {
           dplyr::select(
             - input
           )
+      ) |> 
+      dplyr::mutate(
+        Ref = stringr::str_sub(input, -3, -3)
+      ) |> 
+      dplyr::mutate(
+        Alt = stringr::str_sub(input, -1, -1)
       )
     
     # ¿Qué es HGVS? https://www.sophiagenetics.com/resource/hgvs-nomenclature/
@@ -758,12 +779,9 @@ server <- function(input, output) {
         hgvsc
       ) |> 
       dplyr::mutate(
-        expl = paste0(
-          "Descripción de la variante: ", 
-          stringr::str_remove(
-            string = hgvsc,
-            pattern = "^.*?(?=c\\.)" # Todo lo que hay delante del c.
-          )
+        expl = stringr::str_remove(
+          string = hgvsc,
+          pattern = "^.*?(?=c\\.)" # Todo lo que hay delante del c.
         )
       ) |> 
       dplyr::pull(
@@ -778,12 +796,9 @@ server <- function(input, output) {
         expl = ifelse(
           test = is.na(hgvsp),
           yes = "Sin cambio proteico",
-          no = paste0(
-            "Cambio proteico ", 
-            stringr::str_remove(
-              string = hgvsp,
-              pattern = "^.*?(?=p\\.)" # Todo lo que hay delante del p.
-            )
+          no = stringr::str_remove(
+            string = hgvsp,
+            pattern = "^.*?(?=p\\.)" # Todo lo que hay delante del p.
           )
         )
       ) |> 
@@ -791,30 +806,10 @@ server <- function(input, output) {
         expl
       )
     
-    clasificacion <- paste0(
-      "Clasificación: ", info$Clasificacion
-    )
-    
-    clinVar <- ifelse(
-      test = is.na(info$GoldStar),
-      yes = "No hay revisión en ClinVar disponible",
-      no = ifelse(
-        test = info$GoldStar == "Una",
-        yes = paste0(
-          "Revisión ClinVar: ", info$GoldStar, " estrella"
-        ),
-        no = paste0(
-          "Revisión ClinVar: ", info$GoldStar, " estrellas"
-        )
-      )
-    )
-    
     # SpliceAI: https://github.com/Ensembl/VEP_plugins/blob/release/116/SpliceAI.pm
-    # browser()
     
     if (nrow(info$spliceai) > 0) {
       spliceAI <- paste0(
-        "Delta score: ",
         info$spliceai |> 
           dplyr::select(
             DS_AG, DS_AL, DS_DG, DS_DL
@@ -831,7 +826,7 @@ server <- function(input, output) {
         ) |> paste0(collapse = "; ")
       )
     } else { # Ocurre que no hay info en, por ejemplo, 22 19971306 rs5993890 G A
-      spliceAI <- "Delta score: No disponible"
+      spliceAI <- "No disponible"
     }
     
     # Delta score of a variant, defined as the maximum of (DS_AG, DS_AL, DS_DG, DS_DL), 
@@ -852,40 +847,60 @@ server <- function(input, output) {
       dplyr::mutate(
         expl = ifelse(
           test = is.na(blosum62),
-          yes = "No hay información sobre la puntación de BLOSUM62",
-          no = paste0("Puntuación BLOSUM62: ", info$blosum62)
+          yes = "No disponible",
+          no = info$blosum62
         )
       ) |> 
       dplyr::pull(
         expl
       )
     } else {
-      blosum <- "No hay información sobre la puntación de BLOSUM62"
+      blosum <- "No disponible"
     }
     
-    value_box(
-      title = "Información sobre la variante de estudio",
-      p(
-        paste0(
-          "Gen ", info$gene_symbol, " - ", info$chr, ":", info$start
-        )
+    tabla <- data.frame(
+      nombres = c(
+        "Clasificación", "Descripción de la variante", "Cambio proteico",
+        "Consecuencia e impacto", "Nº estrellas ClinVar",
+        "Delta score de SpliceAI", "Puntuación BLOSUM62",
+        "Distancia de Grantham"
       ),
-      p(clasificacion),
-      p(hgvsc),
-      p(hgvsp),
-      p(
-        paste0(
-          "Consecuencia: ", info$consequence_terms, 
-          " - Impacto: ", info$impact
-        )
+      valores = c(
+        info$Clasificacion, hgvsc, hgvsp, 
+        paste0(info$consequence_terms, " - ", info$impact),
+        ifelse(
+          test = is.na(info$GoldStar),
+          yes = "No hay revisión en ClinVar disponible",
+          no = info$GoldStar
+        ),
+        spliceAI, blosum, info$granthamDistance
+      )
+    )
+    
+    # tabla[[2]] <- paste0("<b>", tabla, "</b>") # PAra que salgan en negrita
+    
+    list(
+      paste0(
+        "Información sobre la variante de estudio: ",
+        "Gen ", info$gene_symbol, " - ", info$chr, ":", info$start, " Ref: ",
+        info$Ref, " Alt: ", info$Alt
       ),
-      p(clinVar),
-      p(spliceAI),
-      p(blosum),
-      p(paste0("Distancia de Grantham: ", info$granthamDistance))
+      tabla
     )
     
   })
+  
+  output$tituloVarEstudio <- renderText(
+    infoBoxVariante()[[1]]
+  )
+  
+  output$infoTableVariante <- renderTable(
+    infoBoxVariante()[[2]],
+    rownames = FALSE,
+    colnames = FALSE,
+    spacing = "xs",
+    sanite.text.function = function(x) x
+  )
   
   VEP <- reactive({
     req(eSummary(), VEPVarianteInput()) # He tenido que añadir VEPVarianteInput() 
@@ -1243,7 +1258,7 @@ server <- function(input, output) {
       ) |> 
       dplyr::mutate( # Ejemplo de esto en variante 1 173903934 rs5879 G A
         destacarVariante = ifelse(
-          test = GoldStar %in% c("Tres", "Cuatro"),
+          test = GoldStar %in% c("★★★", "★★★★"),
           yes = 1,
           no = 0
         )
@@ -1299,12 +1314,16 @@ server <- function(input, output) {
     }
     
     if ("Blosum62" %in% input$selectPlugin) {
+      # browser()
       infoMod <- infoMod |> 
         dplyr::mutate(
           blosumChar = ifelse(
             test = is.na(blosum62),
             yes = "No aplica",
-            no = as.character(blosum62)
+            no = paste0(
+              stringr::str_sub(granthamDistance, start = 1, end = 11),
+              as.character(blosum62)
+            )
           )
         )
     }
@@ -1461,7 +1480,7 @@ server <- function(input, output) {
             visual_channel_tooltip(
               field = "deltaScore",
               type = "nominal",
-              alt = "Delta Score"
+              alt = "Delta Score de SpliceAI"
             ),
             visual_channel_tooltip(
               field = "blosumChar",
@@ -1552,7 +1571,7 @@ server <- function(input, output) {
             visual_channel_tooltip(
               field = "deltaScore",
               type = "nominal",
-              alt = "Delta Score"
+              alt = "Delta Score de SpliceAI"
             ),
             visual_channel_tooltip(
               field = "granthamDistance",
