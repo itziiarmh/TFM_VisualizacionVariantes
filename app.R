@@ -152,7 +152,7 @@ ui <- page_sidebar(
         size = 30,
         selectize = FALSE
       ),
-      width = 550,
+      width = 400,
       open = "closed",
       # Me gustaría añadir un texto diciendo que en el depslegable se puede 
       # subir el fichero VCF debajo del símbolo >
@@ -168,7 +168,7 @@ ui <- page_sidebar(
             inputId = "varianteEstudio",
             label = "Introduce tu variante de estudio",
             width = "75%",
-            placeholder = "Formato: Chr Posición ID Referencia Alternativa",
+            placeholder = "Genómico o HGVS a nivel transcrito codificante",
             btnSearch = icon("magnifying-glass")
           ),
           searchInput(
@@ -311,13 +311,19 @@ ui <- page_sidebar(
           
           /* Ajustes en la tabla de la info de la variante de estudio */
           /*Letra más pequeña */
+          #tituloVarEstudio {
+            font-size: 13px;
+            font-weight: bold;
+          }
+          
+          /*Letra más pequeña */
           #infoTableVariante table {
             font-size: 11px;
           }
           
           /*Segunda columna en negrita como en el tooltip */
           #infoTableVariante table td:nth-child(2) {
-            font-weigth: bold; !important;
+            font-weight: bold; !important;
           }
             
           "))
@@ -414,11 +420,6 @@ server <- function(input, output) {
     # Inicio:
     inicio <- ranges(rowRanges(vcf))@start
     
-    # ID: 
-    ID <- ranges(rowRanges(vcf))@NAMES
-    # Si alguno está vacío le ponemos un punto:
-    ID[is.na(ID)] <- "."
-    
     # Referencia - El aminoácido que debería haber:
     referencia <- ref(vcf)  |>  as.character()
     
@@ -427,7 +428,7 @@ server <- function(input, output) {
     
     # Luego:
     paste0(
-      cromosoma, " ", inicio, " ", ID, " ", referencia, " ", alternativa
+      cromosoma, " ", inicio, " ", referencia, " ", alternativa
     )
     
   })
@@ -458,40 +459,64 @@ server <- function(input, output) {
   # Campo obligatorio:
   iv$add_rule("varianteEstudio", sv_required(message = "Campo obligatorio"))
 
-  # Que sean 5 elementos
+  # Que sean 4 elementos si genómica o 1 si con el transcrito
   iv$add_rule("varianteEstudio", function(value) {
     partesVariante <- stringr::str_split_1(trimws(value), pattern = "\\s+")
-    if (length(partesVariante) != 5) {
+    if (!(length(partesVariante) %in% c(1, 4))) {
       "El formato en el que ha sido introducida la variante no es válido"
     }
   }) # Lo de function lo he cogido de https://rstudio.github.io/shinyvalidate/articles/shinyvalidate.html
 
-  # Que existe en el genoma, para tener la referencia se usa una API a VEP
+  # Que existe en el genoma, para tener la referencia se usa una API a VEP 
   iv$add_rule("varianteEstudio", function(value) {
-    partesVariante <- stringr::str_split_1(trimws(value), pattern = "\\s+")
-    
-    chr <- paste0("chr", partesVariante[1])
-    pos <- partesVariante[2]
-    ref <- partesVariante[4]
-
-    refAPI <- httr::content(
-      httr::GET(
-        paste0(
-          "https://rest.ensembl.org/sequence/region/human/",
-          chr, ":", pos, "..", pos, ":1?content-type=text/plain"
-        )
-      ), 
-      as = "text", 
-      encoding = "UTF-8"
-    )
-
-    if (stringr::str_detect(string = refAPI, pattern = "error")) {
-      "El cromosoma o la posición introducida no son congruentes con el genoma de referencia"
-    } else {
-      if (ref != refAPI) {
-        "La posición introducida no corresponde con el nucleótido de referencia"
+    if (length(stringr::str_split_1(trimws(value), pattern = "\\s+")) == 4) { # En el caso de input en genómico
+      partesVariante <- stringr::str_split_1(trimws(value), pattern = "\\s+")
+      
+      chr <- paste0("chr", partesVariante[1])
+      pos <- partesVariante[2]
+      ref <- partesVariante[3]
+      
+      refAPI <- httr::content(
+        httr::GET(
+          paste0(
+            "https://rest.ensembl.org/sequence/region/human/",
+            chr, ":", pos, "..", pos, ":1?content-type=text/plain"
+          )
+        ), 
+        as = "text", 
+        encoding = "UTF-8"
+      )
+      
+      if (stringr::str_detect(string = refAPI, pattern = "error")) {
+        "El cromosoma o la posición introducida no son congruentes con el genoma de referencia"
+      } else {
+        if (ref != refAPI) {
+          "La posición introducida no corresponde con el nucleótido de referencia"
+        }
       }
     }
+    
+    if (stringr::str_detect(value, pattern = "c.")) { # En el caso de que es con el transcrito
+      # browser() # Inspirado en VEP()
+      response <- httr::content(
+        httr::GET(
+          paste0(
+            "https://rest.ensembl.org/vep/human/hgvs/",
+            URLencode(value, reserved = TRUE)
+          ), 
+          as = "text", 
+          encoding = "UTF-8"
+        )
+      )
+      
+      if (!is.null(response$error)) {
+        paste0(
+          "La variante de estudio no es válida → ", response$error
+        )
+      }
+      
+    }
+    
   })
 
   # Para que sea NULL si no es válida porque rompe el renderizado el FALSE:
@@ -503,8 +528,39 @@ server <- function(input, output) {
       return()    # No sigo ejecutando
     }
     
-    # VEPVarianteInput(NULL)
-    varianteActiva(trimws(input$varianteEstudio))
+    if (length(stringr::str_split_1(trimws(input$varianteEstudio), pattern = "\\s+")) == 4) { # Esto por si es genómica
+      partes <- stringr::str_split_1(trimws(input$varianteEstudio), pattern = "\\s+")
+      varianteActiva(
+        paste0(partes[1], " ", partes[2], " . ", partes[3], " ", partes[4])
+      )
+    } else {
+      response <- httr::content(
+        httr::GET(
+          paste0(
+            "https://rest.ensembl.org/vep/human/hgvs/",
+            URLencode(input$varianteEstudio, reserved = TRUE)
+          ), 
+          as = "text", 
+          encoding = "UTF-8"
+        )
+      )
+      
+      response <- response[[1]]
+      
+      refAlt <- stringr::str_split_1(response$allele_string, pattern = "/")
+      
+      if (response$transcript_consequences[[1]]$strand == -1) {
+        refAlt <- chartr("ACGT", "TGCA", refAlt) # Pongo el complementario porque hebra negativa!!!
+      }
+      
+      varianteActiva(
+        paste0(
+          response$seq_region_name, " ", response$start, " . ", 
+          refAlt[1], " ", refAlt[2]
+        )
+      )
+    }
+
   })
   
   # Basándome en lo anterior, voy a verificar que el número de bases es válido (postivo) y si no lo es, +-75pb:
@@ -520,16 +576,6 @@ server <- function(input, output) {
       basesValidas("75")    # Inicializo a 75
       return()
     }
-    
-    # if (as.numeric(input$numBases) > 1500) {
-    #   updateSearchInput(
-    #     session = getDefaultReactiveDomain(), # La que viene por defecto en, por ejemplo, updateTextInput()
-    #     inputId = "numBases",
-    #     value = "75"
-    #   )
-    #   basesValidas("75")    # Inicializo a 75
-    #   return()
-    # }
     
     basesValidas(input$numBases)
   })
@@ -756,7 +802,7 @@ server <- function(input, output) {
         Clasificacion, input, ReviewStatus, ID, Titulo, chr, start, stop, 
         molecularConsequence, GoldStar, gene_symbol, amino_acids, 
         protein_start, consequence_terms, impact, hgvsp, hgvsc, 
-        esVarianteEstudio, altura, granthamDistance
+        esVarianteEstudio, altura, granthamDistance, strand
       ) |> 
       merge( # Añado la info de SpliceAI y BLOSUM62
         VEPVarianteInput() |> 
@@ -765,10 +811,18 @@ server <- function(input, output) {
           )
       ) |> 
       dplyr::mutate(
-        Ref = stringr::str_sub(input, -3, -3)
+        Ref = ifelse(
+          test = strand == -1,
+          yes = chartr("ACGT", "TGCA", stringr::str_sub(input, -3, -3)), # Pongo el complementario porque hebra negativa!!!,
+          no = stringr::str_sub(input, -3, -3)
+        )
       ) |> 
       dplyr::mutate(
-        Alt = stringr::str_sub(input, -1, -1)
+        Alt = ifelse(
+          test = strand == -1,
+          yes = chartr("ACGT", "TGCA", stringr::str_sub(input, -1, -1)), # Pongo el complementario porque hebra negativa!!!,
+          no = stringr::str_sub(input, -1, -1)
+        )
       )
     
     # ¿Qué es HGVS? https://www.sophiagenetics.com/resource/hgvs-nomenclature/
@@ -777,13 +831,13 @@ server <- function(input, output) {
     hgvsc <- info |>
       dplyr::select(
         hgvsc
-      ) |> 
+      ) |>
       dplyr::mutate(
         expl = stringr::str_remove(
           string = hgvsc,
           pattern = "^.*?(?=c\\.)" # Todo lo que hay delante del c.
         )
-      ) |> 
+      ) |>
       dplyr::pull(
         expl
       )
@@ -847,8 +901,11 @@ server <- function(input, output) {
       dplyr::mutate(
         expl = ifelse(
           test = is.na(blosum62),
-          yes = "No disponible",
-          no = info$blosum62
+          yes = "No aplica",
+          no = paste0(
+            stringr::str_sub(info$granthamDistance, start = 1, end = 11),
+            info$blosum62
+          )
         )
       ) |> 
       dplyr::pull(
@@ -860,24 +917,22 @@ server <- function(input, output) {
     
     tabla <- data.frame(
       nombres = c(
-        "Clasificación", "Descripción de la variante", "Cambio proteico",
-        "Consecuencia e impacto", "Nº estrellas ClinVar",
+        "Descripción de la variante", "Clasificación", "Cambio proteico",
+        "Nº estrellas ClinVar", "Consecuencia e impacto", 
         "Delta score de SpliceAI", "Puntuación BLOSUM62",
         "Distancia de Grantham"
       ),
       valores = c(
-        info$Clasificacion, hgvsc, hgvsp, 
-        paste0(info$consequence_terms, " - ", info$impact),
+        hgvsc, info$Clasificacion, hgvsp, 
         ifelse(
           test = is.na(info$GoldStar),
           yes = "No hay revisión en ClinVar disponible",
           no = info$GoldStar
         ),
+        paste0(info$consequence_terms, " - ", info$impact),
         spliceAI, blosum, info$granthamDistance
       )
     )
-    
-    # tabla[[2]] <- paste0("<b>", tabla, "</b>") # PAra que salgan en negrita
     
     list(
       paste0(
@@ -918,7 +973,7 @@ server <- function(input, output) {
     
     variablesSelecionadas <- c(
       "amino_acids", "gene_symbol", "protein_start", "consequence_terms", 
-      "impact", "hgvsp", "hgvsc", "spliceai", "blosum62"
+      "impact", "hgvsp", "hgvsc", "spliceai", "blosum62", "strand"
     )
     
     eSummaryTitulo <- eSummary()$Titulo |>
@@ -1053,7 +1108,7 @@ server <- function(input, output) {
     
     numExon <- fromJSON(toJSON(httr::content(numExon)))
     
-    data.frame(
+    data.frame( # Sí coge bien las hebras negativa sy positivas, ejemplo de positiva: NM_005228.5:c.2573T>G
       chr = paste0("chr", numExon$seq_region_name),
       start = unlist(numExon$Exon$start),
       stop = unlist(numExon$Exon$end),
@@ -1262,7 +1317,10 @@ server <- function(input, output) {
           yes = 1,
           no = 0
         )
-      )
+      )# |> 
+      # dplyr::mutate(
+      #   alturaLabel = altura + 0.75
+      # )
     
     if ("SpliceAI" %in% input$selectPlugin) {
       for (i in 1:nrow(infoMod)) {
@@ -1400,6 +1458,30 @@ server <- function(input, output) {
       color = visual_channel_color(value = "#030303"),
       size = 3.5
     )
+    
+    # Un label para la variante de estudio 
+    trackLabelVarianteEstudio <- add_single_track(
+      data = track,
+      dataTransform = track_data_transform( # Esto es para filtrar dentro de la función
+        type = "filter",
+        field = "esVarianteEstudio",
+        oneOf = c("TRUE")
+      ),
+      mark = "text",
+      x = visual_channel_x(
+        field = "start", 
+        type = "genomic",
+        axis = "none"
+      ),
+      y = visual_channel_y(
+        field = "alturaLabel", 
+        type = "quantitative",
+        domain = c(-5, 7),
+        axis = "none"
+      ),
+      color = visual_channel_color(value = "#030303"),
+      text = "⚫"
+    )
     # browser()
     
     if ("deltaScore" %in% names(infoMod)) {
@@ -1442,14 +1524,14 @@ server <- function(input, output) {
             type = "nominal",
             domain = c("TRUE", "FALSE"),
             legend = FALSE,
-            range = c(15, 10)
+            range = c(20, 10)
           ),
-          stroke = visual_channel_stroke(value = "#000000"), 
+          stroke = visual_channel_stroke(value = "#666666"), 
           strokeWidth = visual_channel_stroke_width(
             field = "destacarVariante",
             type = "quantitative",
             domain = c(0, 1),
-            range = c(0, 3)
+            range = c(0, 2)
           ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
@@ -1535,12 +1617,12 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
-          stroke = visual_channel_stroke(value = "#000000"), 
+          stroke = visual_channel_stroke(value = "#666666"), 
           strokeWidth = visual_channel_stroke_width(
             field = "destacarVariante",
             type = "quantitative",
             domain = c(0, 1),
-            range = c(0, 3)
+            range = c(0, 2)
           ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
@@ -1623,12 +1705,12 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
-          stroke = visual_channel_stroke(value = "#000000"), 
+          stroke = visual_channel_stroke(value = "#666666"), 
           strokeWidth = visual_channel_stroke_width(
             field = "destacarVariante",
             type = "quantitative",
             domain = c(0, 1),
-            range = c(0, 3)
+            range = c(0, 2)
           ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
@@ -1709,12 +1791,12 @@ server <- function(input, output) {
             legend = FALSE,
             range = c(15, 10)
           ),
-          stroke = visual_channel_stroke(value = "#000000"), 
+          stroke = visual_channel_stroke(value = "#666666"), 
           strokeWidth = visual_channel_stroke_width(
             field = "destacarVariante",
             type = "quantitative",
             domain = c(0, 1),
-            range = c(0, 3)
+            range = c(0, 2)
           ),
           tooltip = visual_channel_tooltips(
             visual_channel_tooltip(
@@ -1921,7 +2003,10 @@ server <- function(input, output) {
             layout = "linear",
             alignment = "overlay",
             static = TRUE,
-            tracks = list(track_lineas, trackLineaVarianteEstudio, track_puntos),
+            tracks = list(
+              track_lineas, trackLineaVarianteEstudio, track_puntos
+              # trackLabelVarianteEstudio
+            ),
             xDomain = list(
               chromosome = infoGosling()$chr[
                 infoGosling()$esVarianteEstudio == TRUE
