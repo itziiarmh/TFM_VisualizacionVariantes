@@ -501,10 +501,8 @@ server <- function(input, output) {
           "La posición introducida no corresponde con el nucleótido de referencia"
         }
       }
-    }
-    
-    if (stringr::str_detect(value, pattern = "c.")) { # En el caso de que es con el transcrito
-      # browser() # Inspirado en VEP()
+    } else { # En el caso de que es con el transcrito
+      # Inspirado en VEP()
       response <- httr::content(
         httr::GET(
           paste0(
@@ -766,6 +764,16 @@ server <- function(input, output) {
       accept("application/json")
     ) |> httr::content() |> toJSON() |> fromJSON()
     
+    
+    if (length(esearch$esearchresult$idlist |> as.vector()) == 200) {
+      showNotification(
+        paste0("En esta configuración, se alcanza el límite de las 200 ",
+               "variantes a mostrar, reduzca la ventana de estudio para no ",
+               "dejar de visualizar ninguna variante."),
+        type = "warning"
+      )
+    }
+    
     esearch$esearchresult$idlist |> as.vector()
     
   })
@@ -811,13 +819,6 @@ server <- function(input, output) {
       merge(
         diccReviewStatusGoldStart
       )
-    
-    if (nrow(esummary) == 0) {
-      showNotification(
-        "Tras filtrar, no hay variantes disponibles a mostrar además de la de estudio",
-        type = "warning"
-      )
-    }
     
     esummary
     
@@ -1070,53 +1071,136 @@ server <- function(input, output) {
         term
       )
     
-    info |> 
-      dplyr::mutate(
-        chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
-      ) |> 
-      dplyr::mutate(
-        esVarianteEstudio = as.character(esVarianteEstudio)
-      ) |> 
-      dplyr::filter( # Filtros !!!
-        esVarianteEstudio == "TRUE" |
-          (GoldStarN %in% filtroEstrellas & 
-             Clasificacion %in% filtroClasificacion
+    if(!("GoldStarN" %in% names(info))) { # Si no está en ClinVar, no puedo usar GoldStarN
+      showNotification(
+        "En la ventana seleccionada, hay variantes disponibles a mostrar además de la de estudio",
+        type = "warning"
+      )
+      
+      info <- info |> 
+        dplyr::mutate(
+          chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
+        ) |> 
+        dplyr::mutate(
+          esVarianteEstudio = as.character(esVarianteEstudio)
+        ) |> 
+        merge(
+          diccionarioClasifiacionVariantes,
+          by.x = "Clasificacion",
+          by.y = "term"
+        ) |> 
+        dplyr::rowwise() |>
+        dplyr::mutate( # https://cran.r-project.org/web/packages/grantham/grantham.pdf
+          granthamDistance = ifelse(
+            test = stringr::str_detect(
+              consequence_terms, pattern = "missense_variant"
+            ),
+            yes = grantham_distance(
+              x = as_three_letter(
+                stringr::str_split_i(amino_acids, pattern = "/", i = 1) |> 
+                  stringr::str_split(pattern = "") |> unlist() # En caso de que haya más de una letra, que se haga un vector con las letras
+              ),
+              y = as_three_letter(
+                stringr::str_split_i(amino_acids, pattern = "/", i = 2) |> 
+                  stringr::str_split(pattern = "") |> unlist()
+              )
+            ) |> 
+              dplyr::mutate(
+                expl = paste0(x," → ", y, ": ", d)
+              ) |> 
+              dplyr::pull(
+                expl
+              ) |> 
+              paste0(
+                collapse = ", "
+              ),
+            no = "No aplica"
           )
-      ) |> 
-      merge(
-        diccionarioClasifiacionVariantes,
-        by.x = "Clasificacion",
-        by.y = "term"
-      ) |> 
-      dplyr::rowwise() |>
-      dplyr::mutate( # https://cran.r-project.org/web/packages/grantham/grantham.pdf
-        granthamDistance = ifelse(
-          test = stringr::str_detect(
-            consequence_terms, pattern = "missense_variant"
-          ),
-          yes = grantham_distance(
-            x = as_three_letter(
-              stringr::str_split_i(amino_acids, pattern = "/", i = 1) |> 
-                stringr::str_split(pattern = "") |> unlist() # En caso de que haya más de una letra, que se haga un vector con las letras
-            ),
-            y = as_three_letter(
-              stringr::str_split_i(amino_acids, pattern = "/", i = 2) |> 
-                stringr::str_split(pattern = "") |> unlist()
-            )
-          ) |> 
-            dplyr::mutate(
-              expl = paste0(x," → ", y, ": ", d)
-            ) |> 
-            dplyr::pull(
-              expl
-            ) |> 
-            paste0(
-              collapse = ", "
-            ),
-          no = "No aplica"
+        ) |> 
+        dplyr::ungroup()
+      
+      # Como sólo está la info de ClinVar si está en ClinVar, relleno con -
+      # para que no me de error después
+      info[
+        setdiff(
+          x = c(
+            "Clasificacion", "input", "ReviewStatus", "ID", "Titulo", "chr", 
+            "start", "stop", "molecularConsequence", "GoldStar", "gene_symbol", 
+            "amino_acids", "protein_start", "consequence_terms", "impact", 
+            "hgvsp", "hgvsc", "esVarianteEstudio", "altura", "granthamDistance", 
+            "strand"
+          ), 
+          y = names(info)
         )
-      ) |> 
-      dplyr::ungroup()
+      ] <- "-"
+      
+      info
+      
+    } else {
+      if (
+        nrow(
+          info |> 
+          dplyr::filter( # Filtros !!!
+            esVarianteEstudio == "TRUE" |
+            (GoldStarN %in% filtroEstrellas & Clasificacion %in% filtroClasificacion)
+          )
+        ) == 1
+      ) {
+        showNotification(
+          "Tras filtrar, no hay variantes disponibles a mostrar además de la de estudio",
+          type = "warning"
+        )
+      }
+      
+      info |> 
+        dplyr::mutate(
+          chr = paste0("chr", chr) # Gosling necesita el cromosoma con chr delante
+        ) |> 
+        dplyr::mutate(
+          esVarianteEstudio = as.character(esVarianteEstudio)
+        ) |> 
+        dplyr::filter( # Filtros !!!
+          esVarianteEstudio == "TRUE" |
+            (GoldStarN %in% filtroEstrellas & 
+               Clasificacion %in% filtroClasificacion
+            )
+        ) |> 
+        merge(
+          diccionarioClasifiacionVariantes,
+          by.x = "Clasificacion",
+          by.y = "term"
+        ) |> 
+        dplyr::rowwise() |>
+        dplyr::mutate( # https://cran.r-project.org/web/packages/grantham/grantham.pdf
+          granthamDistance = ifelse(
+            test = stringr::str_detect(
+              consequence_terms, pattern = "missense_variant"
+            ),
+            yes = grantham_distance(
+              x = as_three_letter(
+                stringr::str_split_i(amino_acids, pattern = "/", i = 1) |> 
+                  stringr::str_split(pattern = "") |> unlist() # En caso de que haya más de una letra, que se haga un vector con las letras
+              ),
+              y = as_three_letter(
+                stringr::str_split_i(amino_acids, pattern = "/", i = 2) |> 
+                  stringr::str_split(pattern = "") |> unlist()
+              )
+            ) |> 
+              dplyr::mutate(
+                expl = paste0(x," → ", y, ": ", d)
+              ) |> 
+              dplyr::pull(
+                expl
+              ) |> 
+              paste0(
+                collapse = ", "
+              ),
+            no = "No aplica"
+          )
+        ) |> 
+        dplyr::ungroup()
+      
+    }
     
   })
   
@@ -1156,6 +1240,12 @@ server <- function(input, output) {
           no = stringr::str_sub(input, -1, -1)
         )
       )
+    
+    if(is.na(info$Ref)) { # Si no está en ClinVar, relleno con la info del usuario
+      partesVariante <- stringr::str_split_1(trimws(info$input), pattern = "\\s+")
+      info$Ref <- partesVariante[4]
+      info$Alt <- partesVariante[5]
+    }
     
     hgvsc <- info |>
       dplyr::select(
