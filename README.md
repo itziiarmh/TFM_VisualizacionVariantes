@@ -10,7 +10,7 @@ También será posible añadir filtros en función de la categoría de la clasif
 
 * ***Input*:**
   * Es posible cargar un fichero `.vcf` desde la barra lateral desplegable.
-  * Introducción manual en formato genómico (`Chr Pos Ref Alt`) o en notación HGVS a nivel de transcrito codificante (por ejemplo, `NM_005228.5:c.2573T>G`).
+  * Introducción en formato genómico (`Chr Pos Ref Alt`) o en notación HGVS a nivel de transcrito codificante (por ejemplo, `NM_005228.5:c.2573T>G`).
   * Validación automática de formato y congruencia con el genoma de referencia.
   
 * **Ficha resumen de la variante de estudio:** muestra clasificación en ClinVar, estatus de revisión (estrellas), cambio proteico, consecuencia e impacto, *Delta score* de **SpliceAI**, puntuación **BLOSUM62** y **distancia de Grantham**.
@@ -20,11 +20,11 @@ También será posible añadir filtros en función de la categoría de la clasif
   * Gráfico *lollipop* inferior con eje vertical organizado por clasificación en ClinVar, destacando la variante de estudio y las variantes con 3 o 4 estrellas de revisión.
   * *Tooltips* dinámicos ampliables con los *plugins* de VEP (**SpliceAI** y **BLOSUM62**).
 
-* **Filtros dinámicos:** filtrado por número de estrellas en ClinVar, grupos de clasificación y ajuste de la ventana de visualización ($\pm$ pb, por defecto $\pm 75$ pb).
+* **Filtros dinámicos:** filtrado por número de estrellas en ClinVar, grupos de clasificación y ajuste de la ventana de visualización.
 
 ## Estructura del repositorio
 
-* `app.R`: fichero con el código fuente de la herramienta constrída en Shiny.
+* `app.R`: fichero con el código fuente de la herramienta.
 * `Dockerfile`: archivo con las instrucciones para construir la imagen de la herramienta.
 * `renv.lock`: fichero con el entorno (paquetes y versiones) utilizados para el correcto funcionamiento de la herramienta.
 * `homo_sapiens_GRCh38.vcf`: fichero VCF de prueba para validar la carga desde la barra lateral.
@@ -38,7 +38,7 @@ Una vez se haya clonado el repositorio, construir la imagen con
 docker build -t visualizacion-variantes .
 ```
 
-**Nota:** La primera construcción puede tardar pues se deben de instalar las dependencias de CRAN y Bioconductor.
+**Nota:** La primera construcción puede tardar pues se deben de instalar las dependencias.
 
 Tras ello, ejecutar el contenedor con
 
@@ -48,7 +48,7 @@ docker run --rm -p 3838:3838 visualizacion-variantes
 
 ## Ejecución en local
 
-Si se prefiere ejecutar directamente desde R / RStudio (requiere R $\ge$ 4.6.2 y las dependencias de sistema de Bioconductor).
+Es posible ejecutarlo directamente desde R / RStudio (especificaciones en `renv.lock`).
 
 ## Ejemplos rápidos de prueba
 
