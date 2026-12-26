@@ -28,7 +28,8 @@ También será posible añadir filtros en función de la categoría de la clasif
 * `Dockerfile`: archivo con las instrucciones para construir la imagen de la herramienta.
 * `renv.lock`: fichero con el entorno (paquetes y versiones) utilizados para el correcto funcionamiento de la herramienta.
 * `homo_sapiens_GRCh38.vcf`: fichero VCF de prueba para validar la carga desde la barra lateral.
-* `.gitignore` / `.dockerignore`: archivos de configuración.
+* `.gitignore` / `.dockerignore` / `TFM_Bio.Rproj`: archivos de configuración.
+* `panoramica.png`: imagen de ejemplo de la herramienta en funcionamiento.
 
 ## Ejecución con Docker
 
