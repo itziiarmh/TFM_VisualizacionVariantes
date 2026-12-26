@@ -101,10 +101,10 @@ diccionarioClasifiacionVariantes <- data.frame(
     "Variante de estudio sin clasificación"
   ),
   altura = c(
-    4, 4, 2, 2, 2, 0, 0, 0, 0, -2,
-    -2, -2, -4, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, -2, 0, 0,
-    -2, 2, -2, 2, 4, 0, -2, -2, 4, 0, 0
+    9, 9, 7, 7, 7, 5, 5, 5, 5, 3,
+    3, 3, 1, 5, 5, 5, 5, 5, 5, 5,
+    5, 5, 5, 5, 5, 5, 5, 3, 5, 5,
+    3, 7, 3, 7, 9, 5, 3, 3, 9, 5, 5
   ),
   color = c(
     "#A2CD5A", "#A2CD5A", "#CAFF70", "#CAFF70", "#CAFF70", "#CDAF95", 
@@ -1489,7 +1489,7 @@ server <- function(input, output) {
       y = visual_channel_y(
         field = "altura", 
         type = "quantitative",
-        domain = c(-5, 6),
+        domain = c(0, 11),
         axis = "none"
       ),
       color = visual_channel_color(value = "#A6A6A6"),
@@ -1514,7 +1514,7 @@ server <- function(input, output) {
       y = visual_channel_y(
         field = "altura", 
         type = "quantitative",
-        domain = c(-5, 6),
+        domain = c(0, 11),
         axis = "none"
       ),
       color = visual_channel_color(value = "#030303"),
@@ -1560,7 +1560,7 @@ server <- function(input, output) {
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
-            domain = c(-5, 6),
+            domain = c(0, 11),
             axis = "none"
           ),
           # Adaptado del propio ejemplo de visual_channel_color, 
@@ -1653,7 +1653,7 @@ server <- function(input, output) {
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
-            domain = c(-5, 6),
+            domain = c(0, 11),
             axis = "none"
           ),
           # Adaptado del propio ejemplo de visual_channel_color, 
@@ -1743,7 +1743,7 @@ server <- function(input, output) {
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
-            domain = c(-5, 6),
+            domain = c(0, 11),
             axis = "none"
           ),
           # Adaptado del propio ejemplo de visual_channel_color, 
@@ -1831,7 +1831,7 @@ server <- function(input, output) {
           y = visual_channel_y(
             field = "altura", 
             type = "quantitative",
-            domain = c(-5, 6),
+            domain = c(0, 11),
             axis = "none"
           ),
           # Adaptado del propio ejemplo de visual_channel_color, 
